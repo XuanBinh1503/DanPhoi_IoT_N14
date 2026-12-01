@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+server/node_modules/
+middleware/node_modules/
+
+# Compiled firmware binaries & object artifacts (~79MB)
+firmware/build/
+
+# Environment secrets (chỉ đẩy .env.example)
+.env
+server/.env
+
+# Node-RED local runtime & instance secrets
+*.backup
+middleware/.config.runtime.json
+middleware/.config.users.json
+middleware/.config.nodes.json
+middleware/lib/
+
+# Local IDE / AI assistant configs
+.agent/
+.clangd
+
+# OS & Editor temporary files
+.DS_Store
+Thumbs.db
+*.log
+~$*
+
+# Packaged archives
+*.zip
