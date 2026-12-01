@@ -1,0 +1,257 @@
+[
+    {
+        "id": "tab_danphoi",
+        "type": "tab",
+        "label": "Dàn Phơi Thông Minh N14",
+        "disabled": false,
+        "info": "Hệ thống giám sát, phân tích quy tắc và tự động hóa giàn phơi thông minh IoT N14"
+    },
+    {
+        "id": "broker_hivemq",
+        "type": "mqtt-broker",
+        "name": "HiveMQ Public Broker",
+        "broker": "broker.hivemq.com",
+        "port": "1883",
+        "clientid": "nodered_danphoi_n14_engine",
+        "autoConnect": true,
+        "usetls": false,
+        "protocolVersion": "4",
+        "keepalive": "60",
+        "cleansession": true,
+        "autoUnsubscribe": true
+    },
+    {
+        "id": "mqtt_in_sensor",
+        "type": "mqtt in",
+        "z": "tab_danphoi",
+        "name": "Nhận Telemetry Cảm biến",
+        "topic": "dphoi_n14/collect",
+        "qos": "0",
+        "datatype": "auto-detect",
+        "broker": "broker_hivemq",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 160,
+        "y": 140,
+        "wires": [
+            [
+                "func_rule_engine",
+                "debug_sensor_log"
+            ]
+        ]
+    },
+    {
+        "id": "func_rule_engine",
+        "type": "function",
+        "z": "tab_danphoi",
+        "name": "Quy tắc: Mưa, Gió to & Môi trường",
+        "func": "let data = msg.payload;\nif (typeof data === 'string') {\n    try { data = JSON.parse(data); } catch (e) { return null; }\n}\n\n// Lưu đồng bộ khóa phiên sessionKey phục vụ nhánh dự báo mưa Open-Meteo\nif (data && data.key) {\n    flow.set('deviceSessionKey', data.key);\n}\n\nconst sensors = (data && data.sensors) ? data.sensors : data;\nif (!sensors) return null;\n\nconst rain = sensors.rain;\nconst wind = sensors.wind;\nconst humidity = sensors.humidity;\nconst ldr = sensors.ldr;\n\n// Hiển thị trạng thái trực quan ngay dưới node trên giao diện Node-RED\nconst isRaining = (rain !== undefined && rain < 2000);\nconst isWindy = (wind !== undefined && wind > 2500);\nnode.status({\n    fill: (isRaining || isWindy) ? 'yellow' : 'green',\n    shape: 'dot',\n    text: `H:${humidity}% | Lux:${ldr}lx | ${isRaining ? 'MƯA' : (isWindy ? 'GIÓ LỚN' : 'ỔN ĐỊNH')}`\n});\n\n// Phân vai chuẩn kiến trúc (Chống xung đột 2 Bộ Não):\n// - Phản xạ thu giàn khi Mưa/Gió đã do ESP32 FSM xử lý cục bộ tức thì (0ms)\n// - Thông báo đẩy Mưa/Gió đã do Backend collectService đảm nhiệm\n// - Node-RED chuyên trách quy tắc phân tích nồm ẩm nâng cao: Độ ẩm > 85% & Trời tối (< 50 Lux)\nconst isHumidAndDark = (humidity !== undefined && humidity > 85 && ldr !== undefined && ldr < 50);\nconst now = Date.now();\nconst lastAlertTime = context.get('lastAlertTime') || 0;\nconst canSendAlert = (now - lastAlertTime > 60000);\n\nlet ntfyMsg = null;\nif (isHumidAndDark && canSendAlert) {\n    context.set('lastAlertTime', now);\n    ntfyMsg = {\n        url: 'https://ntfy.sh/danphoi_n14',\n        method: 'POST',\n        headers: {\n            'Title': 'CANH BAO NOM AM & TROI TOI',\n            'Priority': 'default',\n            'Tags': 'cloud,droplet'\n        },\n        payload: 'Do am hien tai rat cao (' + humidity + '%), troi toi (' + ldr + ' lx). Quan ao phoi ngoai troi se lau kho va de am moc.'\n    };\n}\n\nreturn [null, ntfyMsg];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 480,
+        "y": 140,
+        "wires": [
+            [
+                "mqtt_out_cmd"
+            ],
+            [
+                "http_out_ntfy"
+            ]
+        ]
+    },
+    {
+        "id": "mqtt_out_cmd",
+        "type": "mqtt out",
+        "z": "tab_danphoi",
+        "name": "Gửi lệnh Điều khiển",
+        "topic": "dphoi_n14/control",
+        "qos": "1",
+        "retain": "false",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "broker_hivemq",
+        "x": 1060,
+        "y": 140,
+        "wires": []
+    },
+    {
+        "id": "http_out_ntfy",
+        "type": "http request",
+        "z": "tab_danphoi",
+        "name": "Bắn thông báo ntfy.sh",
+        "method": "use",
+        "ret": "txt",
+        "paytoqs": "ignore",
+        "url": "",
+        "tls": "",
+        "persist": false,
+        "proxy": "",
+        "insecureHTTPParser": false,
+        "authType": "",
+        "senderr": false,
+        "headers": [],
+        "x": 1020,
+        "y": 280,
+        "wires": [
+            [
+                "debug_ntfy_response"
+            ]
+        ]
+    },
+    {
+        "id": "mqtt_in_alert",
+        "type": "mqtt in",
+        "z": "tab_danphoi",
+        "name": "Nhận Giám sát Keep-Alive & Lỗi",
+        "topic": "dphoi_n14/keep_alive",
+        "qos": "0",
+        "datatype": "auto-detect",
+        "broker": "broker_hivemq",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 160,
+        "y": 280,
+        "wires": [
+            [
+                "func_format_alert"
+            ]
+        ]
+    },
+    {
+        "id": "func_format_alert",
+        "type": "function",
+        "z": "tab_danphoi",
+        "name": "Định dạng Cảnh báo Sự cố ESP32",
+        "func": "let data = msg.payload;\nif (typeof data === 'string') {\n    try { data = JSON.parse(data); } catch (e) { return null; }\n}\nif (!data) return null;\n\nconst isErrorState = (data.state === 'ERROR');\nnode.status({\n    fill: isErrorState ? 'red' : 'green',\n    shape: 'dot',\n    text: `FSM: ${data.state || 'UNKNOWN'} | Giàn: ${data.rack_pct !== undefined ? data.rack_pct : '--'}%`\n});\n\n// Ghi chú: Cảnh báo đẩy ST_ERROR đã được Backend (keepAliveService.js) xử lý và ghi vào MySQL.\n// Node này chỉ phát dự phòng nếu gói tin có cờ fallback_alert = true để tránh trùng lặp thông báo ntfy.sh.\nif (data.fallback_alert === true && isErrorState) {\n    const now = Date.now();\n    const lastErrorAlert = context.get('lastErrorAlert') || 0;\n    if (now - lastErrorAlert < 30000) return null;\n    context.set('lastErrorAlert', now);\n\n    const deviceId = data.id || 'SmartDryingRack_N14_ESP32';\n    return {\n        url: 'https://ntfy.sh/danphoi_n14',\n        method: 'POST',\n        headers: {\n            'Title': 'ESP32: SU CO DONG CO (FALLBACK)',\n            'Priority': 'urgent',\n            'Tags': 'rotating_light,fire'\n        },\n        payload: 'Thiet bi ' + deviceId + ' bao loi ket motor (ST_ERROR)!'\n    };\n}\n\nreturn null;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 480,
+        "y": 280,
+        "wires": [
+            [
+                "http_out_ntfy"
+            ]
+        ]
+    },
+    {
+        "id": "inject_weather_timer",
+        "type": "inject",
+        "z": "tab_danphoi",
+        "name": "Quét thời tiết mỗi 15 phút",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "900",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "5",
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 160,
+        "y": 400,
+        "wires": [
+            [
+                "http_open_meteo"
+            ]
+        ]
+    },
+    {
+        "id": "http_open_meteo",
+        "type": "http request",
+        "z": "tab_danphoi",
+        "name": "Open-Meteo TP.HCM API",
+        "method": "GET",
+        "ret": "obj",
+        "paytoqs": "ignore",
+        "url": "https://api.open-meteo.com/v1/forecast?latitude=10.80&longitude=106.63&hourly=precipitation_probability&timezone=Asia/Ho_Chi_Minh&forecast_days=1",
+        "tls": "",
+        "persist": false,
+        "proxy": "",
+        "insecureHTTPParser": false,
+        "authType": "",
+        "senderr": false,
+        "headers": [],
+        "x": 440,
+        "y": 400,
+        "wires": [
+            [
+                "func_check_forecast"
+            ]
+        ]
+    },
+    {
+        "id": "func_check_forecast",
+        "type": "function",
+        "z": "tab_danphoi",
+        "name": "Quy tắc: Xác suất Mưa > 70%",
+        "func": "const body = msg.payload;\nif (!body || !body.hourly || !body.hourly.precipitation_probability) {\n    return null;\n}\n\nconst probs = body.hourly.precipitation_probability;\nconst currentHour = new Date().getHours();\nconst nextHourProb = probs[currentHour + 1] || 0;\n\nif (nextHourProb >= 70) {\n    const cmdMsg = {\n        topic: 'dphoi_n14/control',\n        payload: JSON.stringify({\n            id: 'SmartDryingRack_N14_ESP32',\n            key: flow.get('deviceSessionKey') || '',\n            action: 'retract',\n            source: 'forecast_rain_high',\n            ts: Math.floor(Date.now() / 1000)\n        })\n    };\n    const ntfyMsg = {\n        url: 'https://ntfy.sh/danphoi_n14',\n        method: 'POST',\n        headers: {\n            'Title': 'DU BAO MUA SAP TOI',\n            'Priority': 'high',\n            'Tags': 'umbrella,cloud_rain'\n        },\n        payload: 'Kha nang mua gio toi dat ' + nextHourProb + '%. He thong da chu dong thu gian phoi.'\n    };\n    return [cmdMsg, ntfyMsg];\n}\n\nreturn null;",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 750,
+        "y": 400,
+        "wires": [
+            [
+                "mqtt_out_cmd"
+            ],
+            [
+                "http_out_ntfy"
+            ]
+        ]
+    },
+    {
+        "id": "debug_sensor_log",
+        "type": "debug",
+        "z": "tab_danphoi",
+        "name": "Log Sensor",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 420,
+        "y": 80,
+        "wires": []
+    },
+    {
+        "id": "debug_ntfy_response",
+        "type": "debug",
+        "z": "tab_danphoi",
+        "name": "Log ntfy.sh",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 1290,
+        "y": 280,
+        "wires": []
+    }
+]
