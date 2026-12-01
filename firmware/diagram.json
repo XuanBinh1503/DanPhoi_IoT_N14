@@ -1,0 +1,92 @@
+{
+  "version": 1,
+  "author": "Nhom 14 - De tai 3 - Dan phoi quan ao tu dong",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-esp32-devkit-v1", "id": "esp", "top": 50, "left": 100, "attrs": {} },
+
+    { "type": "wokwi-potentiometer", "id": "pot_rain", "top": -180, "left": -240, "attrs": { "label": "Rain Sensor (Trái: Mưa | Phải: Khô)", "value": "1023" } },
+    { "type": "wokwi-potentiometer", "id": "pot_wind", "top": -180, "left": -60, "attrs": { "label": "Wind Sensor (Tốc độ gió)", "value": "250" } },
+    { "type": "wokwi-photoresistor-sensor", "id": "ldr", "top": -165, "left": 130, "attrs": { "label": "Cảm Biến Ánh Sáng (LDR)" } },
+    { "type": "wokwi-dht22", "id": "dht", "top": -180, "left": 360, "attrs": { "temperature": "32.5", "humidity": "50" } },
+
+    { "type": "wokwi-pushbutton", "id": "sw_ret", "top": 360, "left": -80, "attrs": { "color": "red", "label": "Limit Retract (SW1)" } },
+    { "type": "wokwi-pushbutton", "id": "sw_ext", "top": 360, "left": 30, "attrs": { "color": "green", "label": "Limit Extend (SW2)" } },
+
+    { "type": "wokwi-led", "id": "led_rain", "top": 380, "left": 160, "attrs": { "color": "red", "label": "Rain" } },
+    { "type": "wokwi-led", "id": "led_motor", "top": 380, "left": 220, "attrs": { "color": "yellow", "label": "Motor" } },
+    { "type": "wokwi-led", "id": "led_ok", "top": 380, "left": 280, "attrs": { "color": "green", "label": "OK" } },
+    { "type": "wokwi-buzzer", "id": "buzzer", "top": 370, "left": 350, "attrs": { "volume": "0.5" } },
+
+    { "type": "board-ssd1306", "id": "oled", "top": 100, "left": -220, "attrs": { "i2cAddress": "0x3c" } },
+    { "type": "wokwi-pushbutton", "id": "btn_ext", "top": 235, "left": -330, "attrs": { "color": "blue", "label": "Mở tay (EXT)" } },
+    { "type": "wokwi-pushbutton", "id": "btn_ret", "top": 235, "left": -220, "attrs": { "color": "yellow", "label": "Thu tay (RET)" } },
+    { "type": "wokwi-pushbutton", "id": "btn_stop", "top": 235, "left": -110, "attrs": { "color": "black", "label": "E-Stop / Mode" } },
+    { "type": "wokwi-servo", "id": "servo_rack", "top": 80, "left": 310, "attrs": { "label": "Cơ cấu Tay đòn Giàn phơi (0°-180°)" } },
+    { "type": "wokwi-led", "id": "led_in1", "top": 240, "left": 290, "attrs": { "color": "blue", "label": "IN1 (Thu)" } },
+    { "type": "wokwi-led", "id": "led_in2", "top": 240, "left": 360, "attrs": { "color": "cyan", "label": "IN2 (Mở)" } }
+  ],
+  "connections": [
+    [ "esp:TX0", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX0", "$serialMonitor:TX", "", [] ],
+
+    [ "pot_rain:VCC", "esp:3V3", "red", [ "v0" ] ],
+    [ "pot_rain:GND", "esp:GND.1", "black", [ "v0" ] ],
+    [ "pot_rain:SIG", "esp:D34", "purple", [ "v0" ] ],
+
+    [ "ldr:VCC", "esp:3V3", "red", [ "v0" ] ],
+    [ "ldr:GND", "esp:GND.1", "black", [ "v0" ] ],
+    [ "ldr:AO", "esp:D32", "orange", [ "v0" ] ],
+
+    [ "dht:VCC", "esp:3V3", "red", [ "v0" ] ],
+    [ "dht:GND", "esp:GND.1", "black", [ "v0" ] ],
+    [ "dht:SDA", "esp:D4", "cyan", [ "v0" ] ],
+
+    [ "pot_wind:VCC", "esp:3V3", "red", [ "v0" ] ],
+    [ "pot_wind:GND", "esp:GND.1", "black", [ "v0" ] ],
+    [ "pot_wind:SIG", "esp:D33", "blue", [ "v0" ] ],
+
+    [ "oled:VCC", "esp:3V3", "red", [ "v0" ] ],
+    [ "oled:GND", "esp:GND.2", "black", [ "v0" ] ],
+    [ "oled:SDA", "esp:D21", "green", [ "v0" ] ],
+    [ "oled:SCL", "esp:D22", "yellow", [ "v0" ] ],
+
+    [ "sw_ret:1.l", "esp:D18", "violet", [ "v0" ] ],
+    [ "sw_ret:2.l", "esp:GND.2", "black", [ "v0" ] ],
+
+    [ "sw_ext:1.l", "esp:D19", "violet", [ "v0" ] ],
+    [ "sw_ext:2.l", "esp:GND.2", "black", [ "v0" ] ],
+
+    [ "led_rain:A", "esp:D12", "red", [ "v0" ] ],
+    [ "led_rain:C", "esp:GND.2", "black", [ "v0" ] ],
+
+    [ "led_motor:A", "esp:D13", "yellow", [ "v0" ] ],
+    [ "led_motor:C", "esp:GND.2", "black", [ "v0" ] ],
+
+    [ "led_ok:A", "esp:D14", "green", [ "v0" ] ],
+    [ "led_ok:C", "esp:GND.2", "black", [ "v0" ] ],
+
+    [ "buzzer:2", "esp:D15", "orange", [ "v0" ] ],
+    [ "buzzer:1", "esp:GND.2", "black", [ "v0" ] ],
+
+    [ "servo_rack:V+", "esp:VIN", "red", [ "v0" ] ],
+    [ "servo_rack:GND", "esp:GND.1", "black", [ "v0" ] ],
+    [ "servo_rack:PWM", "esp:RX2", "gold", [ "v0" ] ],
+
+    [ "led_in1:A", "esp:D25", "blue", [ "v0" ] ],
+    [ "led_in1:C", "esp:GND.2", "black", [ "v0" ] ],
+
+    [ "led_in2:A", "esp:D26", "cyan", [ "v0" ] ],
+    [ "led_in2:C", "esp:GND.2", "black", [ "v0" ] ],
+
+    [ "btn_ext:1.l", "esp:D23", "blue", [ "v0" ] ],
+    [ "btn_ext:2.l", "esp:GND.2", "black", [ "v0" ] ],
+
+    [ "btn_ret:1.l", "esp:TX2", "yellow", [ "v0" ] ],
+    [ "btn_ret:2.l", "esp:GND.2", "black", [ "v0" ] ],
+
+    [ "btn_stop:1.l", "esp:D5", "grey", [ "v0" ] ],
+    [ "btn_stop:2.l", "esp:GND.2", "black", [ "v0" ] ]
+  ],
+  "dependencies": {}
+}
