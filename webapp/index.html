@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Smart Drying Rack Dashboard - Nhóm 14</title>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <!-- Thư viện MQTT.js & Chart.js qua CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/mqtt@5.3.4/dist/mqtt.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="dashboard-container">
+    <!-- Header -->
+    <header class="dashboard-header">
+      <div class="header-left">
+        <h1>DÀN PHƠI QUẦN ÁO THÔNG MINH</h1>
+        <p class="subtitle">Hệ thống Giám sát & Điều khiển IoT v2.0 • Nhóm 14 (4-Tier Architecture)</p>
+      </div>
+      <div class="header-right">
+        <div id="serverBadge" class="badge badge-disconnected">Server: Đang kết nối...</div>
+        <div id="deviceBadge" class="badge badge-idle">ESP32: OFFLINE</div>
+        <div id="stateBadge" class="badge badge-idle">ST_IDLE</div>
+      </div>
+    </header>
+
+    <!-- Thanh kết nối Backend Server & Database Query -->
+    <section class="card config-bar">
+      <div class="form-row">
+        <div class="form-group flex-2">
+          <label>Backend Server API Endpoint:</label>
+          <input type="text" id="apiBaseUrl" value="http://localhost:3000/api">
+        </div>
+        <div class="form-group">
+          <label>Chu kỳ đồng bộ:</label>
+          <select id="syncInterval">
+            <option value="2000" selected>Mỗi 2 giây (Real-time)</option>
+            <option value="5000">Mỗi 5 giây</option>
+            <option value="10000">Mỗi 10 giây</option>
+          </select>
+        </div>
+        <div class="form-group btn-group">
+          <button id="btnSyncNow" class="btn btn-primary">Đồng Bộ Ngay</button>
+        </div>
+      </div>
+    </section>
+
+
+    <!-- Grid nội dung chính -->
+    <main class="dashboard-grid">
+      <!-- Cột 1: Mô hình Hoạt họa SVG & Bộ chỉ số sấy khô -->
+      <section class="card rack-visual-card">
+        <h2>Trạng thái Thực tế Dàn phơi</h2>
+        <div class="svg-container">
+          <svg id="rackSvg" viewBox="0 0 400 200" width="100%" height="200">
+            <!-- Khung tường cố định -->
+            <rect x="20" y="30" width="30" height="140" fill="#334155" rx="5" />
+            <text x="35" y="105" fill="#94a3b8" font-size="12" text-anchor="middle" transform="rotate(-90 35 105)">TƯỜNG NHÀ</text>
+            <!-- Mái che bảo vệ khi thu dàn -->
+            <path d="M 10 30 Q 70 15 120 30" stroke="#64748b" stroke-width="6" fill="none" />
+            <!-- Tay nâng xếp chéo (Scissor arms) -->
+            <g id="scissorArm" stroke="#38bdf8" stroke-width="4" stroke-linecap="round">
+              <line x1="50" y1="60" x2="120" y2="140" id="arm1" />
+              <line x1="50" y1="140" x2="120" y2="60" id="arm2" />
+            </g>
+            <!-- Thanh treo dàn phơi di động -->
+            <g id="movableRack" transform="translate(100, 0)">
+              <rect x="0" y="55" width="14" height="90" fill="#0284c7" rx="3" />
+              <!-- Móc và quần áo treo -->
+              <line x1="7" y1="65" x2="7" y2="135" stroke="#cbd5e1" stroke-width="2" />
+              <!-- Áo 1 -->
+              <path d="M 7 75 L -10 90 L -5 115 L 19 115 L 24 90 Z" fill="#f43f5e" />
+              <!-- Áo 2 -->
+              <path d="M 7 115 L -12 125 L -8 150 L 22 150 L 26 125 Z" fill="#10b981" />
+            </g>
+          </svg>
+        </div>
+        <div class="rack-position-info">
+          <span>Vị trí dàn phơi: <strong id="rackPctText">100%</strong></span>
+          <div class="progress-bar-bg">
+            <div id="rackPctBar" class="progress-bar-fill" style="width: 100%;"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Cột 2: Smart Drying Index & Gauges -->
+      <section class="card index-card">
+        <div class="card-title-row">
+          <h2>Smart Drying Index</h2>
+          <span id="weatherBadge" class="badge badge-idle">Đang cập nhật...</span>
+        </div>
+        <div class="drying-index-wrapper">
+          <div class="circle-gauge">
+            <svg viewBox="0 0 36 36" class="circular-chart">
+              <path class="circle-bg" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
+              <path id="indexCircle" class="circle-fill" stroke-dasharray="0, 100" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
+            </svg>
+            <div class="circle-text">
+              <span id="dryingIndexValue">--</span>
+              <small>/ 100</small>
+            </div>
+          </div>
+          <p id="dryingIndexDesc" class="index-desc">Đang tải dữ liệu thời tiết...</p>
+        </div>
+
+        <div class="gauge-bars-container">
+          <div class="gauge-item">
+            <div class="gauge-label"><span>Mưa (ADC)</span><span id="valRain">--</span></div>
+            <div class="progress-bar-bg"><div id="barRain" class="progress-bar-fill" style="width: 0%;"></div></div>
+          </div>
+          <div class="gauge-item">
+            <div class="gauge-label"><span>Ánh sáng (LDR)</span><span id="valLdr">--</span></div>
+            <div class="progress-bar-bg"><div id="barLdr" class="progress-bar-fill" style="width: 0%;"></div></div>
+          </div>
+          <div class="gauge-item">
+            <div class="gauge-label"><span>Gió (ADC)</span><span id="valWind">--</span></div>
+            <div class="progress-bar-bg"><div id="barWind" class="progress-bar-fill" style="width: 0%;"></div></div>
+          </div>
+          <div class="gauge-item">
+            <div class="gauge-label"><span>Nhiệt độ & Độ ẩm</span><span id="valTempHum">--°C | --%</span></div>
+            <div class="progress-bar-bg"><div id="barHum" class="progress-bar-fill" style="width: 0%;"></div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Bảng điều khiển tác vụ -->
+      <section class="card control-card">
+        <h2>Bảng Điều Khiển</h2>
+        <div class="control-actions">
+          <button id="btnExtend" class="btn btn-success" title="Mở giàn phơi ra ngoài trời">MỞ RA (EXTEND)</button>
+          <button id="btnRetract" class="btn btn-warning" title="Thu giàn phơi vào nhà">THU VÀO (RETRACT)</button>
+          <button id="btnStop" class="btn btn-danger" title="Dừng motor ngay lập tức">DỪNG KHẨN CẤP</button>
+          <button id="btnAutoMode" class="btn btn-info" title="Chuyển sang chế độ Tự Động theo cảm biến">CHẾ ĐỘ TỰ ĐỘNG</button>
+          <button id="btnManualMode" class="btn btn-outline" title="Chuyển sang chế độ Thủ Công">CHẾ ĐỘ THỦ CÔNG</button>
+          <button id="btnReset" class="btn btn-secondary" title="Reset cờ lỗi Motor Timeout/Error">RESET LỖI</button>
+          <button id="btnTestAlert" class="btn btn-outline" style="border-color: #0ea5e9; color: #38bdf8;" title="Gửi thông báo cảnh báo thử nghiệm tới điện thoại qua ntfy.sh">📲 BÁO ĐỘNG ĐIỆN THOẠI</button>
+        </div>
+        <div class="heartbeat-info">
+          <span>ESP32 Uptime: <strong id="uptimeText">0s</strong></span> | 
+          <span>Trạng thái kết nối: <strong id="deviceStatusText">Đang kiểm tra...</strong></span> | 
+          <span>Đồng bộ cuối: <strong id="lastSeenText">N/A</strong></span>
+        </div>
+      </section>
+
+      <!-- Khối Phân Tích Dữ Liệu Chuyên Sâu (Part 3: Data Analysis from MySQL) -->
+      <section class="card data-analysis-card">
+        <div class="card-title-row">
+          <h2>Phân Tích Dữ Liệu Vi Khí Hậu & Hiệu Suất Phơi (MySQL Database Query)</h2>
+          <span id="analysisBadge" class="badge badge-sunny">24h Summary</span>
+        </div>
+        <div class="analysis-grid">
+          <div class="kpi-card">
+            <span class="kpi-title">Mẫu Dữ Liệu CSDL</span>
+            <div class="kpi-value-row">
+              <span id="kpiTotalSamples" class="kpi-val text-info">--</span>
+              <span class="kpi-unit">records</span>
+            </div>
+            <span class="kpi-sub">Lưu trữ dài hạn trong MySQL</span>
+          </div>
+
+          <div class="kpi-card">
+            <span class="kpi-title">Nhiệt Độ TB 24h</span>
+            <div class="kpi-value-row">
+              <span id="kpiAvgTemp" class="kpi-val text-danger">--</span>
+              <span class="kpi-unit">°C</span>
+            </div>
+            <span class="kpi-sub">Biên độ nhiệt ban ngày</span>
+          </div>
+
+          <div class="kpi-card">
+            <span class="kpi-title">Độ Ẩm TB / Thấp Nhất</span>
+            <div class="kpi-value-row">
+              <span id="kpiAvgHum" class="kpi-val text-primary">--</span>
+              <span class="kpi-unit">%</span>
+            </div>
+            <span class="kpi-sub">Độ ẩm thấp nhất: <strong id="kpiMinHum">--%</strong></span>
+          </div>
+
+          <div class="kpi-card">
+            <span class="kpi-title">Hiệu Suất Phơi Đồ (Avg / Max)</span>
+            <div class="kpi-value-row">
+              <span id="kpiAvgDryingIndex" class="kpi-val text-success">--</span>
+              <span class="kpi-unit">/ 100</span>
+            </div>
+            <span class="kpi-sub">Chỉ số tốt nhất: <strong id="kpiMaxDryingIndex">--</strong>/100</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Biểu đồ phân tích lịch sử cảm biến từ CSDL MySQL -->
+      <section class="card chart-card">
+        <div class="card-title-row">
+          <h2>Biểu Đồ Lịch Sử Môi Trường (Truy Vấn CSDL MySQL)</h2>
+          <div class="filter-btn-group">
+            <button class="btn btn-filter active" data-limit="30">30 Điểm Mới</button>
+            <button class="btn btn-filter" data-limit="100">100 Mẫu</button>
+            <button class="btn btn-filter" data-limit="300">Toàn Bộ 24h</button>
+          </div>
+        </div>
+        <div class="chart-container">
+          <canvas id="historyChart"></canvas>
+        </div>
+      </section>
+
+
+      <!-- Schedule Manager: 5 Lịch tự động -->
+      <section class="card schedule-card">
+        <h2>Quản Lý Lịch Trình Tự Động (5 Slots)</h2>
+        <div class="table-responsive">
+          <table class="schedule-table">
+            <thead>
+              <tr>
+                <th>Slot</th>
+                <th>Tên lịch</th>
+                <th>Giờ hẹn</th>
+                <th>Hành động</th>
+                <th>Bật/Tắt</th>
+                <th>Cập nhật</th>
+              </tr>
+            </thead>
+            <tbody id="scheduleTableBody">
+              <!-- Render động 5 slots qua JavaScript -->
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Cấu hình ngưỡng cảm biến -->
+      <section class="card settings-card">
+        <h2>Cấu Hình Ngưỡng Cảm Biến & Delay</h2>
+        <div class="settings-grid">
+          <div class="setting-item">
+            <label>Ngưỡng mưa (Rain ADC): <strong id="lblRainThresh">2000</strong></label>
+            <input type="range" id="cfgRainThresh" min="500" max="3500" value="2000">
+          </div>
+          <div class="setting-item">
+            <label>Ngưỡng tối (LDR Night): <strong id="lblLdrNight">400</strong></label>
+            <input type="range" id="cfgLdrNight" min="100" max="1500" value="400">
+          </div>
+          <div class="setting-item">
+            <label>Ngưỡng gió mạnh (Wind ADC): <strong id="lblWindThresh">2500</strong></label>
+            <input type="range" id="cfgWindThresh" min="1000" max="4000" value="2500">
+          </div>
+          <div class="setting-item">
+            <label>Thời gian chờ tạnh mưa: <strong id="lblRainDelay">5 phút</strong></label>
+            <input type="range" id="cfgRainDelay" min="1" max="30" value="5">
+          </div>
+        </div>
+        <button id="btnSaveConfig" class="btn btn-primary" style="margin-top: 15px;">Lưu Cấu Hình (MQTT)</button>
+      </section>
+
+      <!-- Lịch sử Cảnh báo Hệ thống -->
+      <section class="card alert-card">
+        <h2>Nhật Ký Cảnh Báo & Sự Kiện</h2>
+        <div id="alertHistoryList" class="alert-list">
+          <div class="alert-item alert-info">
+            <span class="alert-time">Hệ thống</span>
+            <span class="alert-msg">Đang chờ tín hiệu kết nối từ thiết bị...</span>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
