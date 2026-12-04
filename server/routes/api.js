@@ -3,6 +3,8 @@ const router = express.Router();
 const { pool } = require('../config/database');
 const { sendControlCommand, VALID_ACTIONS } = require('../services/controlService');
 const { sendTelegramAlert, isTelegramConfigured } = require('../services/telegramService');
+const { listSchedules, saveSchedule } = require('../services/scheduleService');
+const { getConfig, updateConfig } = require('../services/configService');
 
 // 1. Lấy danh sách thiết bị
 router.get('/devices', async (req, res) => {
@@ -21,7 +23,9 @@ router.get('/device/:id/status', async (req, res) => {
   const { id } = req.params;
   try {
     const [rows] = await pool.query(
-      'SELECT id, device_name, is_active, status, last_seen FROM devices WHERE id = ?',
+      `SELECT id, device_name, is_active, status, last_seen,
+              fsm_state, rack_pct, uptime_s, auto_mode
+         FROM devices WHERE id = ?`,
       [id]
     );
     if (rows.length === 0) {
@@ -144,6 +148,47 @@ router.post('/test/telegram', async (req, res) => {
 // 9. Kiểm tra trạng thái cấu hình Telegram
 router.get('/telegram/status', (req, res) => {
   res.json({ configured: isTelegramConfigured() });
+});
+
+// 10. Lịch hẹn tự động: đọc 5 slot
+router.get('/schedules', async (req, res) => {
+  const deviceId = req.query.deviceId || 'SmartDryingRack_N14_ESP32';
+  try {
+    res.json({ success: true, data: await listSchedules(deviceId) });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 11. Lịch hẹn tự động: lưu 1 slot { slot, label, hour, minute, action, enabled }
+router.post('/schedules', async (req, res) => {
+  const deviceId = req.body.deviceId || 'SmartDryingRack_N14_ESP32';
+  try {
+    res.json({ success: true, data: await saveSchedule(deviceId, req.body) });
+  } catch (err) {
+    res.status(err.status || 500).json({ success: false, error: err.message });
+  }
+});
+
+// 12. Cấu hình ngưỡng: đọc cấu hình hiện tại và trạng thái áp dụng
+router.get('/config', async (req, res) => {
+  const deviceId = req.query.deviceId || 'SmartDryingRack_N14_ESP32';
+  try {
+    res.json({ success: true, data: await getConfig(deviceId) });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 13. Cấu hình ngưỡng: lưu và gửi xuống ESP32 qua MQTT (topic dphoi_n14/config)
+router.post('/config', async (req, res) => {
+  const deviceId = req.body.deviceId || 'SmartDryingRack_N14_ESP32';
+  try {
+    const result = await updateConfig(deviceId, req.body);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(err.status || 500).json({ success: false, error: err.message });
+  }
 });
 
 module.exports = router;
