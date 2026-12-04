@@ -4,10 +4,13 @@ services:
     container_name: danphoi-mysql
     restart: unless-stopped
     ports:
-      - "3306:3306"
+      - "127.0.0.1:${DB_HOST_PORT:-3306}:3306"   # Chỉ mở cho máy local; đổi DB_HOST_PORT nếu 3306 đã bận
     environment:
       MYSQL_DATABASE: danphoi_iot_n14
-      MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+      # Mật khẩu lấy từ file .env ở thư mục gốc (không commit .env, xem .env.example)
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Can khai bao DB_ROOT_PASSWORD trong .env}
+      MYSQL_USER: ${DB_USER:-danphoi_app}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Can khai bao DB_PASSWORD trong .env}
       TZ: Asia/Ho_Chi_Minh
     command:
       - --character-set-server=utf8mb4
@@ -16,7 +19,7 @@ services:
       - danphoi_mysql_data:/var/lib/mysql
       - ./server/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root"]
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p$$MYSQL_ROOT_PASSWORD"]
       interval: 10s
       timeout: 5s
       retries: 5
