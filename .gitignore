@@ -29,3 +29,6 @@ Thumbs.db
 
 # Packaged archives
 *.zip
+
+# Firmware build output (arduino-cli)
+firmware/sketch/build/
