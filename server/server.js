@@ -7,12 +7,16 @@ const {
   connectMQTT,
   TOPIC_AUTH_REQ,
   TOPIC_COLLECT,
-  TOPIC_KEEP_ALIVE
+  TOPIC_KEEP_ALIVE,
+  TOPIC_CONFIG_ACK
 } = require('./config/mqtt');
 
 const { handleAuthRequest } = require('./services/authService');
 const { handleCollectData } = require('./services/collectService');
 const { handleKeepAlive, startOfflineMonitor } = require('./services/keepAliveService');
+const { handleConfigAck } = require('./services/configService');
+const { startScheduler } = require('./services/scheduleService');
+const { ensureSchema } = require('./db/migrate');
 const apiRoutes = require('./routes/api');
 
 const path = require('path');
@@ -34,7 +38,7 @@ app.get('/health', (req, res) => {
   res.json({
     status: 'online',
     service: 'Smart Drying Rack IoT N14 Backend Server',
-    version: '1.0.0',
+    version: '1.1.0',
     timestamp: new Date()
   });
 });
@@ -47,6 +51,8 @@ function mqttMessageHandler(topic, payload) {
     handleCollectData(payload);
   } else if (topic === TOPIC_KEEP_ALIVE) {
     handleKeepAlive(payload);
+  } else if (topic === TOPIC_CONFIG_ACK) {
+    handleConfigAck(payload).catch((e) => console.error('❌ [Config] Lỗi xử lý ack:', e.message));
   }
 }
 
@@ -58,6 +64,7 @@ async function bootstrap() {
 
   // 1. Kiểm tra CSDL MySQL
   await testConnection();
+  await ensureSchema();   // Bổ sung bảng/cột mới nếu CSDL được tạo từ schema cũ
 
   // 2. Kết nối MQTT Broker và lắng nghe sự kiện
   connectMQTT(mqttMessageHandler);
@@ -65,7 +72,10 @@ async function bootstrap() {
   // 3. Khởi chạy bộ giám sát offline
   startOfflineMonitor(30000, 60);
 
-  // 4. Mở cổng HTTP Server
+  // 4. Bộ lập lịch hẹn giờ thu/mở giàn (quét mỗi 30 giây)
+  startScheduler(30000);
+
+  // 5. Mở cổng HTTP Server
   app.listen(PORT, () => {
     console.log(`🌐 [Web Server App] Đang lắng nghe tại cổng: http://localhost:${PORT}`);
     console.log(`📡 [API Docs]: http://localhost:${PORT}/api/devices`);
