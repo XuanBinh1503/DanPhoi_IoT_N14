@@ -68,6 +68,8 @@ const char* DEVICE_PASS   = "n14_secure_pass";
 #define TOPIC_COLLECT       "dphoi_n14/collect"
 #define TOPIC_CONTROL       "dphoi_n14/control"
 #define TOPIC_KEEP_ALIVE    "dphoi_n14/keep_alive"
+#define TOPIC_CONFIG        "dphoi_n14/config"       // Server -> ESP32: cập nhật ngưỡng (kèm KEY)
+#define TOPIC_CONFIG_ACK    "dphoi_n14/config/ack"   // ESP32 -> Server: xác nhận ngưỡng đang áp dụng
 
 // ==================== THIẾT LẬP THƯ VIỆN & BIẾN TOÀN CỤC ====================
 DHT dht(PIN_DHT, DHT22);
@@ -84,17 +86,34 @@ const unsigned long AUTH_RETRY_INTERVAL = 5000; // Thử lại xác thực mỗi
 // Ngưỡng mặc định cảm biến
 int  RAIN_THRESHOLD       = 2000;    // ADC < 2000 coi như có mưa (FC-37)
 int  WIND_THRESHOLD       = 2500;    // ADC > 2500 coi như gió mạnh nguy hiểm
-unsigned long RAIN_DELAY_MS = 5000;  // Giả lập Wokwi: 5 giây (thực tế 5 phút)
+unsigned long RAIN_DELAY_MS = 5000;  // Giả lập Wokwi: 5 giây (thực tế 5 phút) - đổi được qua topic config
 const unsigned long MOTOR_TIMEOUT_MS = 8000; // Timeout bảo vệ động cơ 8s
 const unsigned long RACK_SIM_TRAVEL_MS = 5000; // Thời gian nội suy hành trình tay đòn 0-100% (5s)
 
 // 4 Mốc ngưỡng ánh sáng chuẩn (theo Lux)
-const float LUX_NIGHT_THRESHOLD  = 50.0;   // Mốc 1: Ban đêm (< 50 lux)
-const float LUX_WEAK_SUNSHINE    = 100.0;  // Mốc 2: Nắng nhẹ (100 - 300 lux)
+float LUX_NIGHT_THRESHOLD  = 50.0;   // Mốc 1: Ban đêm (< 50 lux) - đổi được qua topic config
+float LUX_WEAK_SUNSHINE    = 100.0;  // Mốc 2: Nắng nhẹ (>= 100 lux mới mở lại sau đêm) - đổi được qua topic config
 const float LUX_NORMAL_SUNSHINE  = 500.0;  // Mốc 3: Nắng vừa (500 - 700 lux)
 const float LUX_BRIGHT_SUNSHINE  = 800.0;  // Mốc 4: Nắng to (> 800 lux)
 
 float currentLux = 500.0; // Biến lưu trữ giá trị Lux hiện tại
+
+// Giữ giàn ở trạng thái thu khi lệnh thu đến từ dự báo mưa (Node-RED) hoặc lịch hẹn (Server)
+// -> tránh việc FSM tự mở lại sau RAIN_DELAY chỉ vì cảm biến tại chỗ chưa thấy mưa
+unsigned long FORECAST_HOLD_MS = 1800000UL;  // Giữ 30 phút cho lệnh dự báo (đổi được qua topic config)
+bool holdRetracted = false;                  // Đang giữ giàn thu
+unsigned long holdStartMs = 0;
+unsigned long holdDurationMs = 0;            // 0 = giữ cho tới khi có lệnh extend/auto/reset
+
+// Còi không chặn (non-blocking buzzer)
+int  buzFreq = 0, buzRemaining = 0;
+unsigned long buzDurMs = 0, buzNextMs = 0;
+bool buzOn = false;
+
+// Kết nối mạng không chặn
+unsigned long lastWifiAttempt = 0, lastMqttAttempt = 0;
+const unsigned long NET_RETRY_MS = 5000;
+bool wasMqttConnected = false;
 
 // Biến cảm biến và trạng thái
 float temp = 0.0, hum = 0.0;
@@ -131,6 +150,13 @@ void motorControl(int direction, int speed); // 0: Dừng, 1: Kéo vào, 2: Kéo
 void updateLEDs();
 void updateServoActuator();
 void beep(int freq, int duration, int times);
+void serviceBuzzer();
+void maintainNetwork();
+void handleConfig(JsonDocument& doc);
+void publishConfigAck(bool ok, const char* msg);
+bool holdActive();
+void setHold(unsigned long durationMs, const char* why);
+void clearHold(const char* why);
 void publishSensors();
 void publishKeepAlive();
 void updateOLED();
@@ -165,10 +191,9 @@ void setup() {
 
 // ==================== MAIN LOOP ====================
 void loop() {
-  if (!mqtt.connected()) {
-    connectMQTT();
-  }
-  mqtt.loop();
+  maintainNetwork();          // Không chặn: mỗi 5s thử lại Wi-Fi/MQTT một lần, FSM vẫn chạy khi mất mạng
+  if (mqtt.connected()) mqtt.loop();
+  serviceBuzzer();
 
   // Định kỳ thử lại xác thực nếu chưa nhận được PASS từ Server
   if (mqtt.connected() && !isAuthenticated) {
@@ -307,12 +332,54 @@ void motorControl(int direction, int speed) {
   }
 }
 
+// Còi KHÔNG CHẶN: beep() chỉ ghi lịch phát, serviceBuzzer() trong loop() bật/tắt theo millis()
 void beep(int freq, int duration, int times) {
-  for (int i = 0; i < times; i++) {
-    tone(PIN_BUZZER, freq, duration);
-    delay(duration + 50);
-  }
   noTone(PIN_BUZZER);
+  buzFreq = freq;
+  buzDurMs = duration;
+  buzRemaining = times;
+  buzOn = false;
+  buzNextMs = millis();
+}
+
+void serviceBuzzer() {
+  if (buzRemaining <= 0 && !buzOn) return;
+  unsigned long now = millis();
+  if ((long)(now - buzNextMs) < 0) return;
+  if (!buzOn) {
+    tone(PIN_BUZZER, buzFreq);
+    buzOn = true;
+    buzNextMs = now + buzDurMs;
+  } else {
+    noTone(PIN_BUZZER);
+    buzOn = false;
+    buzRemaining--;
+    buzNextMs = now + 50;   // Khoảng nghỉ 50ms giữa 2 tiếng bíp
+  }
+}
+
+// ==================== GIỮ GIÀN THU (DỰ BÁO / LỊCH HẸN) ====================
+bool holdActive() {
+  if (!holdRetracted) return false;
+  if (holdDurationMs > 0 && millis() - holdStartMs >= holdDurationMs) {
+    holdRetracted = false;
+    Serial.println("[HOLD] Het thoi gian giu gian thu, FSM duoc phep mo lai");
+    return false;
+  }
+  return true;
+}
+
+void setHold(unsigned long durationMs, const char* why) {
+  holdRetracted = true;
+  holdStartMs = millis();
+  holdDurationMs = durationMs;
+  if (durationMs > 0) Serial.printf("[HOLD] Giu gian thu %lus | Ly do: %s\n", durationMs / 1000, why);
+  else Serial.printf("[HOLD] Giu gian thu den khi co lenh mo | Ly do: %s\n", why);
+}
+
+void clearHold(const char* why) {
+  if (holdRetracted) Serial.printf("[HOLD] Huy giu gian thu | Ly do: %s\n", why);
+  holdRetracted = false;
 }
 
 void updateLEDs() {
@@ -509,6 +576,8 @@ void runStateMachine() {
       if (autoMode) {
         if (isNight) {
           toState(ST_NIGHT_MODE, "Duy tri trang thai Night Mode khi troi toi");
+        } else if (holdActive()) {
+          // Đang giữ giàn thu theo dự báo mưa / lịch hẹn -> chưa đếm RAIN_DELAY
         } else if (!raining && !windy) {
           toState(ST_RAIN_DELAY, "Mua/gio da het, bat dau cho");
         }
@@ -541,7 +610,12 @@ void runStateMachine() {
       } else if (autoMode && isNight) {
         toState(ST_RETRACTING, "Troi toi khi dang extend");
       } else if (swExtended) {
-        toState(ST_IDLE, "Limit Switch SW2 triggered");
+        if (autoMode) {
+          toState(ST_IDLE, "Limit Switch SW2 triggered");
+        } else {
+          rackPercent = 100;   // Thủ công: về MANUAL để vẫn còn nhánh bảo vệ mưa khẩn cấp
+          toState(ST_MANUAL, "Limit Switch SW2 triggered (giu che do thu cong)");
+        }
       } else if (elapsed > MOTOR_TIMEOUT_MS) {
         toState(ST_ERROR, "Motor Timeout khi mo (8s)");
       } else {
@@ -553,7 +627,7 @@ void runStateMachine() {
 
     case ST_NIGHT_MODE:
       // Chỉ tự động mở khi trời sáng (Lux >= 100), hết tối, và điều kiện thời tiết khô ráo, không gió giật
-      if (autoMode && !isNight && currentLux >= LUX_WEAK_SUNSHINE && !raining && !windy) {
+      if (autoMode && !holdActive() && !isNight && currentLux >= LUX_WEAK_SUNSHINE && !raining && !windy) {
         if (isAuthenticated) {
           toState(ST_EXTENDING, "Troi sang va thoi tiet tot, tu dong mo gian");
         }
@@ -606,35 +680,65 @@ void runStateMachine() {
 
 
 // ==================== GIAO TIẾP MQTT & WIFI ====================
+// Chỉ chờ Wi-Fi tối đa 10s lúc khởi động; nếu chưa có mạng thì FSM vẫn chạy cục bộ
 void connectWiFi() {
   Serial.print("Dang ket noi WiFi");
+  WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
-  while (WiFi.status() != WL_CONNECTED) {
-    delay(500);
+  lastWifiAttempt = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - lastWifiAttempt < 10000) {
+    delay(250);
     Serial.print(".");
   }
-  Serial.println("\nWiFi Connected! IP: " + WiFi.localIP().toString());
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.println("\nWiFi Connected! IP: " + WiFi.localIP().toString());
+  } else {
+    Serial.println("\n[WiFi] Chua ket noi duoc, chay che do cuc bo va thu lai trong loop()");
+  }
 }
 
+// Thử kết nối MQTT đúng 1 lần (không có vòng lặp chờ)
 void connectMQTT() {
-  while (!mqtt.connected()) {
-    Serial.print("Dang ket noi MQTT Broker...");
-    if (mqtt.connect(CLIENT_ID)) {
-      Serial.println(" Thanh cong!");
-      // 1. Subscribe topic nhận kết quả xác thực từ Server
-      mqtt.subscribe(TOPIC_AUTH_RES);
-      // 2. Subscribe topic nhận lệnh điều khiển từ Server
-      mqtt.subscribe(TOPIC_CONTROL);
+  Serial.print("Dang ket noi MQTT Broker...");
+  if (mqtt.connect(CLIENT_ID)) {
+    Serial.println(" Thanh cong!");
+    mqtt.subscribe(TOPIC_AUTH_RES);   // Nhận kết quả xác thực
+    mqtt.subscribe(TOPIC_CONTROL);    // Nhận lệnh điều khiển
+    mqtt.subscribe(TOPIC_CONFIG);     // Nhận cấu hình ngưỡng
+    Serial.println("📡 [MQTT] Da subscribe " TOPIC_AUTH_RES ", " TOPIC_CONTROL ", " TOPIC_CONFIG);
+    sendAuthRequest();                // Bắt tay xác thực ngay sau khi kết nối
+  } else {
+    Serial.printf(" That bai, rc=%d. Thu lai sau %lus (FSM van chay)\n", mqtt.state(), NET_RETRY_MS / 1000);
+  }
+}
 
-      Serial.println("📡 [MQTT] Da subscribe " TOPIC_AUTH_RES " va " TOPIC_CONTROL);
-      
-      // Bắt đầu quy trình bắt tay xác thực ngay sau khi kết nối
-      sendAuthRequest();
-    } else {
-      Serial.print(" That bai, rc=");
-      Serial.print(mqtt.state());
-      Serial.println(" Thu lai sau 3s...");
-      delay(3000);
+// Giữ kết nối Wi-Fi/MQTT theo kiểu KHÔNG CHẶN, gọi mỗi vòng loop()
+void maintainNetwork() {
+  unsigned long now = millis();
+
+  // Phát hiện vừa mất MQTT -> hủy phiên, khi kết nối lại sẽ xác thực lấy KEY mới
+  if (wasMqttConnected && !mqtt.connected()) {
+    wasMqttConnected = false;
+    isAuthenticated = false;
+    sessionKey[0] = '\0';
+    Serial.println("⚠️ [NET] Mat ket noi MQTT -> khoa phien, FSM tiep tuc bao ve cuc bo");
+  }
+
+  if (WiFi.status() != WL_CONNECTED) {
+    if (now - lastWifiAttempt >= NET_RETRY_MS) {
+      lastWifiAttempt = now;
+      Serial.println("[WiFi] Mat ket noi, thu ket noi lai...");
+      WiFi.disconnect();
+      WiFi.begin(WIFI_SSID, WIFI_PASS);
+    }
+    return;
+  }
+
+  if (!mqtt.connected()) {
+    if (lastMqttAttempt == 0 || now - lastMqttAttempt >= NET_RETRY_MS) {
+      lastMqttAttempt = now;
+      connectMQTT();
+      if (mqtt.connected()) wasMqttConnected = true;
     }
   }
 }
@@ -672,7 +776,7 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
         }
         isAuthenticated = true;
         beep(2000, 100, 2);
-        Serial.printf("🎉 [AUTH] XAC THUC THANH CONG! KEY = %s\n", sessionKey);
+        Serial.printf("🎉 [AUTH] XAC THUC THANH CONG! KEY = %.4s**** (an bot)\n", sessionKey);
         publishKeepAlive();
       } else {
         isAuthenticated = false;
@@ -683,7 +787,18 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
       updateOLED();
     }
   }
-  // 2. Xử lý lệnh điều khiển từ Server (Topic: dphoi_n14/control)
+  // 2. Cập nhật cấu hình ngưỡng từ Server (Topic: dphoi_n14/config)
+  else if (strcmp(topic, TOPIC_CONFIG) == 0) {
+    const char* id = doc["id"];
+    if (id && strcmp(id, CLIENT_ID) != 0) return;
+    const char* cfgKey = doc["key"];
+    if (!isAuthenticated || !cfgKey || strlen(sessionKey) == 0 || strcmp(cfgKey, sessionKey) != 0) {
+      Serial.println("🔒 [SECURITY] Tu choi cau hinh do sai hoac thieu Session Key!");
+      return;
+    }
+    handleConfig(doc);
+  }
+  // 3. Xử lý lệnh điều khiển từ Server (Topic: dphoi_n14/control)
   else if (strcmp(topic, TOPIC_CONTROL) == 0) {
     const char* id = doc["id"];
     if (id && strcmp(id, CLIENT_ID) != 0) {
@@ -704,6 +819,8 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
     const char* action = doc["action"];
     const char* source = doc["source"] | "unknown";
     bool isManualWebCmd = (strcmp(source, "web_dashboard") == 0);
+    bool isForecastCmd  = (strcmp(source, "forecast_rain_high") == 0);
+    bool isScheduleCmd  = (strcmp(source, "schedule") == 0);
 
     Serial.printf("🎮 [MQTT CONTROL NHAN]: action=%s | source=%s | state=%s\n",
                   action ? action : "null", source, stateNames[currentState]);
@@ -722,6 +839,9 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
     bool swExtended  = (digitalRead(PIN_SW_EXT) == LOW);
 
     if (strcmp(action, "retract") == 0) {
+      // Lệnh thu chủ động (dự báo / lịch hẹn): giữ giàn thu, kể cả khi giàn đã thu sẵn
+      if (isForecastCmd) setHold(FORECAST_HOLD_MS, "Du bao mua (Open-Meteo)");
+      else if (isScheduleCmd) setHold(0, "Lich hen thu gian");
       if (currentState == ST_RETRACTING) {
         Serial.println("ℹ️ [FSM] Bo qua retract: Motor dang thu gian (giu nguyen bo dem Timeout 8s).");
         return;
@@ -734,6 +854,7 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
       toState(ST_RETRACTING, "Server Command Retract");
 
     } else if (strcmp(action, "extend") == 0) {
+      clearHold("Lenh extend");
       if (currentState == ST_EXTENDING) {
         Serial.println("ℹ️ [FSM] Bo qua extend: Motor dang keo gian ra (giu nguyen bo dem Timeout 8s).");
         return;
@@ -751,9 +872,11 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
       toState(ST_MANUAL, "Server Command Stop");
 
     } else if (strcmp(action, "reset") == 0) {
+      clearHold("Lenh reset");
       toState(ST_IDLE, "Server Reset Command");
 
     } else if (strcmp(action, "auto") == 0) {
+      clearHold("Lenh auto");
       autoMode = true;
       toState(ST_IDLE, "Chuyen che do AUTO");
 
@@ -763,6 +886,53 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
       toState(ST_MANUAL, "Chuyen che do MANUAL");
     }
   }
+}
+
+// Áp dụng cấu hình ngưỡng nhận qua MQTT (chỉ nhận giá trị trong khoảng hợp lệ)
+void handleConfig(JsonDocument& doc) {
+  int changed = 0;
+  if (doc.containsKey("rain_th")) {
+    int v = doc["rain_th"]; if (v >= 200 && v <= 4000) { RAIN_THRESHOLD = v; changed++; }
+  }
+  if (doc.containsKey("wind_th")) {
+    int v = doc["wind_th"]; if (v >= 500 && v <= 4095) { WIND_THRESHOLD = v; changed++; }
+  }
+  if (doc.containsKey("lux_night")) {
+    float v = doc["lux_night"]; if (v >= 1 && v <= 500) { LUX_NIGHT_THRESHOLD = v; changed++; }
+  }
+  if (doc.containsKey("lux_day")) {
+    float v = doc["lux_day"]; if (v >= 2 && v <= 1000) { LUX_WEAK_SUNSHINE = v; changed++; }
+  }
+  // Giữ khoảng trễ (hysteresis) giữa ngưỡng tối và ngưỡng sáng
+  if (LUX_WEAK_SUNSHINE <= LUX_NIGHT_THRESHOLD) LUX_WEAK_SUNSHINE = LUX_NIGHT_THRESHOLD * 2;
+  if (doc.containsKey("rain_delay_s")) {
+    long v = doc["rain_delay_s"]; if (v >= 1 && v <= 3600) { RAIN_DELAY_MS = (unsigned long)v * 1000UL; changed++; }
+  }
+  if (doc.containsKey("hold_s")) {
+    long v = doc["hold_s"]; if (v >= 10 && v <= 21600) { FORECAST_HOLD_MS = (unsigned long)v * 1000UL; changed++; }
+  }
+  Serial.printf("⚙️ [CONFIG] Cap nhat %d tham so: rain<%d | wind>%d | lux_night<%.0f | lux_day>=%.0f | delay=%lus | hold=%lus\n",
+                changed, RAIN_THRESHOLD, WIND_THRESHOLD, LUX_NIGHT_THRESHOLD, LUX_WEAK_SUNSHINE,
+                RAIN_DELAY_MS / 1000, FORECAST_HOLD_MS / 1000);
+  beep(2500, 60, 1);
+  publishConfigAck(changed > 0, changed > 0 ? "applied" : "no_valid_field");
+}
+
+void publishConfigAck(bool ok, const char* msg) {
+  StaticJsonDocument<256> doc;
+  doc["id"]           = CLIENT_ID;
+  doc["key"]          = sessionKey;
+  doc["ok"]           = ok;
+  doc["msg"]          = msg;
+  doc["rain_th"]      = RAIN_THRESHOLD;
+  doc["wind_th"]      = WIND_THRESHOLD;
+  doc["lux_night"]    = LUX_NIGHT_THRESHOLD;
+  doc["lux_day"]      = LUX_WEAK_SUNSHINE;
+  doc["rain_delay_s"] = RAIN_DELAY_MS / 1000;
+  doc["hold_s"]       = FORECAST_HOLD_MS / 1000;
+  char buf[256];
+  serializeJson(doc, buf);
+  mqtt.publish(TOPIC_CONFIG_ACK, buf);
 }
 
 void publishSensors() {
@@ -789,14 +959,17 @@ void publishSensors() {
 }
 
 void publishKeepAlive() {
-  StaticJsonDocument<200> doc;
+  if (!mqtt.connected()) return;
+  StaticJsonDocument<256> doc;
   doc["id"]       = CLIENT_ID;
   doc["uptime_s"] = millis() / 1000;
   doc["state"]    = stateNames[currentState];
   doc["rack_pct"] = rackPercent;
+  doc["auto"]     = autoMode;
+  doc["hold"]     = holdRetracted;
   doc["ts"]       = millis() / 1000;
 
-  char buf[200];
+  char buf[256];
   serializeJson(doc, buf);
   mqtt.publish(TOPIC_KEEP_ALIVE, buf);
 }
@@ -826,4 +999,4 @@ void updateOLED() {
     oled.printf("Drying Index: %d/100\n", dryingIdx());
   }
   oled.display();
-}
+}
