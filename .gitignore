@@ -5,6 +5,7 @@ middleware/node_modules/
 
 # Compiled firmware binaries & object artifacts (~79MB)
 firmware/build/
+firmware/sketch/build/
 
 # Environment secrets (chỉ đẩy .env.example)
 .env

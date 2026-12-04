@@ -42,9 +42,9 @@ async function handleAuthRequest(payload) {
       return;
     }
 
-    // Kiểm tra khớp mật khẩu (hỗ trợ cả chuỗi trực tiếp và SHA-256)
+    // So khớp mật khẩu: CSDL chỉ lưu SHA-256, Server băm mật khẩu nhận được rồi so sánh
     const passHash = crypto.createHash('sha256').update(passwd).digest('hex');
-    const isValid = (passwd === device.password_hash || passHash === device.password_hash);
+    const isValid = (passHash === device.password_hash);
 
     if (!isValid) {
       console.warn(`❌ [Auth Service] Sai mật khẩu cho thiết bị: ${id}`);
@@ -64,13 +64,20 @@ async function handleAuthRequest(payload) {
       [sessionKey, id]
     );
 
-    console.log(`🔑 [Auth Service] Xác thực thành công cho ${id}! Đã cấp KEY: ${sessionKey}`);
+    // Chỉ in 4 ký tự đầu của KEY để tránh lộ khóa phiên trong log
+    console.log(`🔑 [Auth Service] Xác thực thành công cho ${id}! Đã cấp KEY: ${sessionKey.slice(0, 4)}****`);
     publish(TOPIC_AUTH_RES, {
       id: id,
       result: 'PASS',
       key: sessionKey,
       msg: 'Authentication successful'
     });
+
+    // Đồng bộ lại cấu hình ngưỡng đã lưu xuống ESP32 (sau 1 s để ESP32 xử lý xong auth/res)
+    setTimeout(() => {
+      require('./configService').resendConfig(id).catch((e) =>
+        console.warn('⚠️ [Auth Service] Không gửi lại được cấu hình:', e.message));
+    }, 1000);
 
   } catch (err) {
     console.error('❌ [Auth Service] Lỗi truy vấn CSDL:', err.message);

@@ -101,11 +101,11 @@ npm start
 
 ### Bước 4: Chạy Mô phỏng Phần cứng ESP32 Wokwi
 - **Trên Wokwi Web:** Truy cập [wokwi.com](https://wokwi.com/projects/new/esp32), nạp nội dung `firmware/sketch/sketch.ino`, `firmware/diagram.json`, `firmware/libraries.txt` và nhấn **Play**.
-- **Trên VS Code Wokwi Extension:** Chạy `.\build.ps1` ở thư mục gốc rồi mở `diagram.json` nhấn **Start Simulation**.
+- **Trên VS Code Wokwi Extension:** Chạy `.\build.ps1` ở thư mục gốc rồi mở `firmware/diagram.json` nhấn **Start Simulation**.
 
 ---
 
 ## 6. Tài Liệu Chi Tiết Đính Kèm
-- 📐 **Hồ sơ thiết kế cơ điện & lắp đặt ban công:** [docs/SoDo.md](docs/SoDo.md) & [docs/CacSoDo.docx](docs/CacSoDo.docx)
+- 📐 **Hồ sơ thiết kế cơ điện & lắp đặt ban công:** [docs/SoDo.md](docs/SoDo.md) & [docs/reports/CacSoDo.docx](docs/reports/CacSoDo.docx)
 - 🧪 **Đặc tả & hướng dẫn nghiệm thu 15 Test Cases:** [docs/test_cases.md](docs/test_cases.md)
-- 📊 **Slide thuyết trình báo cáo cuối kỳ:** [docs/BaoCaoDoAn_N14_DanPhoiThongMinh.pptx](docs/BaoCaoDoAn_N14_DanPhoiThongMinh.pptx)
+- 📊 **Slide thuyết trình báo cáo cuối kỳ:** [docs/reports/BaoCaoDoAn_N14_GianPhoiThongMinh_v2.pptx](docs/reports/BaoCaoDoAn_N14_GianPhoiThongMinh_v2.pptx)
