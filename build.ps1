@@ -22,11 +22,9 @@ if (-not (Test-Path $outputDir)) {
 & $cliPath compile --fqbn esp32:esp32:esp32 --libraries $libDir --output-dir $outputDir $sketchDir
 
 if ($LASTEXITCODE -eq 0) {
-    Copy-Item (Join-Path $outputDir "sketch.ino.bin") (Join-Path $outputDir "sketch.bin") -Force -ErrorAction SilentlyContinue
-    Copy-Item (Join-Path $outputDir "sketch.ino.elf") (Join-Path $outputDir "sketch.elf") -Force -ErrorAction SilentlyContinue
     Write-Host "`n[SUCCESS] Compilation completed!" -ForegroundColor Green
-    Write-Host "  - Binary: firmware/build/sketch.bin" -ForegroundColor Green
-    Write-Host "  - ELF:    firmware/build/sketch.elf" -ForegroundColor Green
+    Write-Host "  - Binary: firmware/build/sketch.ino.bin" -ForegroundColor Green
+    Write-Host "  - ELF:    firmware/build/sketch.ino.elf" -ForegroundColor Green
     Write-Host "You can now run Wokwi simulation in VS Code or web!" -ForegroundColor Yellow
 } else {
     Write-Host "`n[FAILED] Compilation failed. Please inspect errors above." -ForegroundColor Red
