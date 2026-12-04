@@ -1,0 +1,121 @@
+[
+  {
+    "tc": "TC01",
+    "name": "Xác thực SHA-256 + gửi telemetry kèm KEY",
+    "ok": true,
+    "detail": "authenticated=true, state=IDLE",
+    "time": "11:46:07"
+  },
+  {
+    "tc": "TC13",
+    "name": "Telemetry có KEY hợp lệ được ghi sensor_logs",
+    "ok": true,
+    "detail": "190 bản ghi",
+    "time": "11:46:07"
+  },
+  {
+    "tc": "TC03",
+    "name": "Mưa (ADC 1200 < 2000) -> DETECTING x3 -> RETRACTING -> RETRACTED",
+    "ok": true,
+    "detail": "state=RETRACTED, rack=0%",
+    "time": "11:46:14"
+  },
+  {
+    "tc": "TC04",
+    "name": "Tạnh mưa -> RAIN_DELAY 5 s -> EXTENDING -> IDLE",
+    "ok": true,
+    "detail": "qua RAIN_DELAY=true, state=IDLE, rack=100%",
+    "time": "11:46:27"
+  },
+  {
+    "tc": "TC02",
+    "name": "Gió mạnh (ADC 3200 > 2500) -> thu giàn",
+    "ok": true,
+    "detail": "state=RETRACTED",
+    "time": "11:46:32"
+  },
+  {
+    "tc": "TC16",
+    "name": "Cấu hình ngưỡng từ Web -> topic config (kèm KEY) -> ESP32 áp dụng + config/ack",
+    "ok": true,
+    "detail": "ESP32 cfg={\"rain_th\":1800,\"wind_th\":2500,\"lux_night\":40,\"lux_day\":120,\"rain_delay_s\":10,\"hold_s\":120}, CSDL status=APPLIED",
+    "time": "11:46:47"
+  },
+  {
+    "tc": "TC17",
+    "name": "Lịch hẹn (slot #3) đến giờ -> Server phát retract source=schedule -> giàn thu và GIỮ thu dù trời khô",
+    "ok": true,
+    "detail": "thu lúc 11:47:23, sau 14 s: state=RETRACTED, hold=true, control_logs(schedule)=2, last_run_date=2026-12-04",
+    "time": "11:47:37"
+  },
+  {
+    "tc": "TC15b",
+    "name": "Lệnh AUTO từ Web hủy giữ giàn, FSM mở lại",
+    "ok": true,
+    "detail": "state=IDLE, hold=false",
+    "time": "11:47:41"
+  },
+  {
+    "tc": "TC18",
+    "name": "Dự báo mưa >= 70% (source=forecast_rain_high) -> thu và giữ thu theo hold_s (120 s) dù cảm biến khô",
+    "ok": true,
+    "detail": "sau 15 s: state=RETRACTED, hold=true",
+    "time": "11:48:07"
+  },
+  {
+    "tc": "TC12",
+    "name": "Lệnh extend với KEY sai bị ESP32 từ chối",
+    "ok": true,
+    "detail": "state vẫn = RETRACTED",
+    "time": "11:48:10"
+  },
+  {
+    "tc": "TC05",
+    "name": "Trời tối (20 lx < 40) -> NIGHT_MODE, thu giàn; cảnh báo ban đêm chỉ gửi 1 lần khi chuyển trạng thái",
+    "ok": true,
+    "detail": "state=NIGHT_MODE, rack=0%, số cảnh báo đêm mới=1",
+    "time": "11:48:34"
+  },
+  {
+    "tc": "TC06",
+    "name": "Trời sáng lại (650 lx >= 120) -> tự mở giàn",
+    "ok": true,
+    "detail": "state=IDLE",
+    "time": "11:48:39"
+  },
+  {
+    "tc": "TC09",
+    "name": "Dừng khẩn cấp từ Web khi motor đang thu -> MANUAL, motor dừng giữa hành trình",
+    "ok": true,
+    "detail": "state=MANUAL, rack=65%",
+    "time": "11:48:41"
+  },
+  {
+    "tc": "TC19",
+    "name": "Đang MANUAL mà trời mưa -> vẫn thu khẩn cấp",
+    "ok": true,
+    "detail": "state=RETRACTED",
+    "time": "11:48:45"
+  },
+  {
+    "tc": "TC10",
+    "name": "Kẹt motor (không chạm SW1) -> quá 8 s -> ERROR + cảnh báo DANGER",
+    "ok": true,
+    "detail": "state=ERROR, rack=5%",
+    "time": "11:48:53"
+  },
+  {
+    "tc": "TC11",
+    "name": "Đang ERROR: lệnh extend bị chặn; lệnh RESET đưa về IDLE",
+    "ok": true,
+    "detail": "extend bị chặn=true, sau reset state=IDLE",
+    "time": "11:48:59"
+  },
+  {
+    "tc": "TC15",
+    "name": "Nút tại tủ: Thu -> RETRACTED (khóa MANUAL); Mở -> giàn mở 100% và giữ MANUAL",
+    "ok": true,
+    "detail": "sau nút Thu ok=true; sau nút Mở state=MANUAL, rack=100%",
+    "time": "11:49:09"
+  }
+]
