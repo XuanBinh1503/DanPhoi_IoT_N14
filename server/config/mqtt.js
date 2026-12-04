@@ -10,6 +10,8 @@ const TOPIC_AUTH_RES = `${topicPrefix}auth/res`;
 const TOPIC_COLLECT = `${topicPrefix}collect`;
 const TOPIC_CONTROL = `${topicPrefix}control`;
 const TOPIC_KEEP_ALIVE = `${topicPrefix}keep_alive`;
+const TOPIC_CONFIG = `${topicPrefix}config`;
+const TOPIC_CONFIG_ACK = `${topicPrefix}config/ack`;
 
 let client = null;
 
@@ -25,7 +27,7 @@ function connectMQTT(messageHandler) {
     console.log(`✅ [MQTT] Đã kết nối Broker: ${brokerUrl}`);
 
     // Subscribe các topic mà Server cần lắng nghe từ ESP32
-    const subscribeTopics = [TOPIC_AUTH_REQ, TOPIC_COLLECT, TOPIC_KEEP_ALIVE];
+    const subscribeTopics = [TOPIC_AUTH_REQ, TOPIC_COLLECT, TOPIC_KEEP_ALIVE, TOPIC_CONFIG_ACK];
     client.subscribe(subscribeTopics, (err) => {
       if (!err) {
         console.log(`📡 [MQTT] Đã subscribe các topic: ${subscribeTopics.join(', ')}`);
@@ -78,5 +80,7 @@ module.exports = {
   TOPIC_AUTH_RES,
   TOPIC_COLLECT,
   TOPIC_CONTROL,
-  TOPIC_KEEP_ALIVE
+  TOPIC_KEEP_ALIVE,
+  TOPIC_CONFIG,
+  TOPIC_CONFIG_ACK
 };
