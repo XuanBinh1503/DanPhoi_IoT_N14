@@ -12,7 +12,7 @@
         "name": "HiveMQ Public Broker",
         "broker": "broker.hivemq.com",
         "port": "1883",
-        "clientid": "nodered_danphoi_n14_engine",
+        "clientid": "",
         "autoConnect": true,
         "usetls": false,
         "protocolVersion": "4",
@@ -132,8 +132,8 @@
         "id": "func_format_alert",
         "type": "function",
         "z": "tab_danphoi",
-        "name": "Định dạng Cảnh báo Sự cố ESP32",
-        "func": "let data = msg.payload;\nif (typeof data === 'string') {\n    try { data = JSON.parse(data); } catch (e) { return null; }\n}\nif (!data) return null;\n\nconst isErrorState = (data.state === 'ERROR');\nnode.status({\n    fill: isErrorState ? 'red' : 'green',\n    shape: 'dot',\n    text: `FSM: ${data.state || 'UNKNOWN'} | Giàn: ${data.rack_pct !== undefined ? data.rack_pct : '--'}%`\n});\n\n// Ghi chú: Cảnh báo đẩy ST_ERROR đã được Backend (keepAliveService.js) xử lý và ghi vào MySQL.\n// Node này chỉ phát dự phòng nếu gói tin có cờ fallback_alert = true để tránh trùng lặp thông báo ntfy.sh.\nif (data.fallback_alert === true && isErrorState) {\n    const now = Date.now();\n    const lastErrorAlert = context.get('lastErrorAlert') || 0;\n    if (now - lastErrorAlert < 30000) return null;\n    context.set('lastErrorAlert', now);\n\n    const deviceId = data.id || 'SmartDryingRack_N14_ESP32';\n    return {\n        url: 'https://ntfy.sh/danphoi_n14',\n        method: 'POST',\n        headers: {\n            'Title': 'ESP32: SU CO DONG CO (FALLBACK)',\n            'Priority': 'urgent',\n            'Tags': 'rotating_light,fire'\n        },\n        payload: 'Thiet bi ' + deviceId + ' bao loi ket motor (ST_ERROR)!'\n    };\n}\n\nreturn null;",
+        "name": "Hiển thị trạng thái FSM ESP32",
+        "func": "let data = msg.payload;\nif (typeof data === 'string') {\n    try { data = JSON.parse(data); } catch (e) { return null; }\n}\nif (!data) return null;\n\n// Node chỉ hiển thị trạng thái FSM ngay trên giao diện Node-RED.\n// Cảnh báo ERROR / NIGHT_MODE do Backend (keepAliveService.js) gửi khi trạng thái thay đổi,\n// nên Node-RED không gửi thêm để tránh trùng thông báo.\nnode.status({\n    fill: data.state === 'ERROR' ? 'red' : (data.hold ? 'yellow' : 'green'),\n    shape: 'dot',\n    text: `FSM: ${data.state || 'UNKNOWN'} | Giàn: ${data.rack_pct !== undefined ? data.rack_pct : '--'}% | ${data.auto === false ? 'MANUAL' : 'AUTO'}${data.hold ? ' | GIỮ THU' : ''}`\n});\nreturn null;\n",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -143,9 +143,7 @@
         "x": 480,
         "y": 280,
         "wires": [
-            [
-                "http_out_ntfy"
-            ]
+            []
         ]
     },
     {
@@ -181,7 +179,7 @@
         "method": "GET",
         "ret": "obj",
         "paytoqs": "ignore",
-        "url": "https://api.open-meteo.com/v1/forecast?latitude=10.80&longitude=106.63&hourly=precipitation_probability&timezone=Asia/Ho_Chi_Minh&forecast_days=1",
+        "url": "https://api.open-meteo.com/v1/forecast?latitude=10.80&longitude=106.63&hourly=precipitation_probability&timezone=Asia/Ho_Chi_Minh&forecast_days=2",
         "tls": "",
         "persist": false,
         "proxy": "",
@@ -202,7 +200,7 @@
         "type": "function",
         "z": "tab_danphoi",
         "name": "Quy tắc: Xác suất Mưa > 70%",
-        "func": "const body = msg.payload;\nif (!body || !body.hourly || !body.hourly.precipitation_probability) {\n    return null;\n}\n\nconst probs = body.hourly.precipitation_probability;\nconst currentHour = new Date().getHours();\nconst nextHourProb = probs[currentHour + 1] || 0;\n\nif (nextHourProb >= 70) {\n    const cmdMsg = {\n        topic: 'dphoi_n14/control',\n        payload: JSON.stringify({\n            id: 'SmartDryingRack_N14_ESP32',\n            key: flow.get('deviceSessionKey') || '',\n            action: 'retract',\n            source: 'forecast_rain_high',\n            ts: Math.floor(Date.now() / 1000)\n        })\n    };\n    const ntfyMsg = {\n        url: 'https://ntfy.sh/danphoi_n14',\n        method: 'POST',\n        headers: {\n            'Title': 'DU BAO MUA SAP TOI',\n            'Priority': 'high',\n            'Tags': 'umbrella,cloud_rain'\n        },\n        payload: 'Kha nang mua gio toi dat ' + nextHourProb + '%. He thong da chu dong thu gian phoi.'\n    };\n    return [cmdMsg, ntfyMsg];\n}\n\nreturn null;",
+        "func": "const body = msg.payload;\nif (!body || !body.hourly || !body.hourly.precipitation_probability || !body.hourly.time) {\n    return null;\n}\n\n// Tìm đúng ô của giờ kế tiếp theo mảng hourly.time (giờ Asia/Ho_Chi_Minh).\n// forecast_days=2 nên lúc 23h vẫn có dữ liệu 0h hôm sau (không vượt mảng).\nconst times = body.hourly.time;              // dạng \"2026-12-04T15:00\"\nconst probs = body.hourly.precipitation_probability;\nconst vnNow = new Date(Date.now() + 7 * 3600 * 1000);\nconst nextHour = new Date(vnNow.getTime() + 3600 * 1000);\nconst key = nextHour.toISOString().slice(0, 13) + ':00';\nconst idx = times.indexOf(key);\nif (idx < 0) {\n    node.status({ fill: 'grey', shape: 'ring', text: 'Không tìm thấy giờ ' + key });\n    return null;\n}\nconst nextHourProb = probs[idx] || 0;\nnode.status({ fill: nextHourProb >= 70 ? 'red' : 'green', shape: 'dot', text: key.slice(11) + ' → ' + nextHourProb + '%' });\n\nif (nextHourProb < 70) {\n    return null;\n}\n\n// Lệnh thu luôn gửi lại (ESP32 gia hạn thời gian giữ giàn thu)\nconst cmdMsg = {\n    topic: 'dphoi_n14/control',\n    payload: JSON.stringify({\n        id: 'SmartDryingRack_N14_ESP32',\n        key: flow.get('deviceSessionKey') || '',\n        action: 'retract',\n        source: 'forecast_rain_high',\n        ts: Math.floor(Date.now() / 1000)\n    })\n};\n\n// Thông báo điện thoại tối đa 1 lần / 60 phút để tránh spam\nlet ntfyMsg = null;\nconst lastNtfy = context.get('lastForecastNtfy') || 0;\nif (Date.now() - lastNtfy > 3600 * 1000) {\n    context.set('lastForecastNtfy', Date.now());\n    ntfyMsg = {\n        url: 'https://ntfy.sh/danphoi_n14',\n        method: 'POST',\n        headers: {\n            'Title': 'DU BAO MUA SAP TOI',\n            'Priority': 'high',\n            'Tags': 'umbrella,cloud_rain'\n        },\n        payload: 'Kha nang mua gio toi dat ' + nextHourProb + '%. He thong da chu dong thu gian phoi va giu thu trong thoi gian cau hinh.'\n    };\n}\nreturn [cmdMsg, ntfyMsg];\n",
         "outputs": 2,
         "timeout": 0,
         "noerr": 0,
