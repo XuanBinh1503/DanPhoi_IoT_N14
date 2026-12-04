@@ -141,6 +141,7 @@
         </div>
         <div class="heartbeat-info">
           <span>ESP32 Uptime: <strong id="uptimeText">0s</strong></span> | 
+          <span>Chế độ: <strong id="modeText">--</strong></span> | 
           <span>Trạng thái kết nối: <strong id="deviceStatusText">Đang kiểm tra...</strong></span> | 
           <span>Đồng bộ cuối: <strong id="lastSeenText">N/A</strong></span>
         </div>
@@ -209,7 +210,7 @@
 
       <!-- Schedule Manager: 5 Lịch tự động -->
       <section class="card schedule-card">
-        <h2>Quản Lý Lịch Trình Tự Động (5 Slots)</h2>
+        <h2>Quản Lý Lịch Trình Tự Động (5 Slots – lưu trên Server, quét mỗi 30 giây)</h2>
         <div class="table-responsive">
           <table class="schedule-table">
             <thead>
@@ -229,25 +230,36 @@
         </div>
       </section>
 
-      <!-- Cấu hình ngưỡng cảm biến -->
+      <!-- Cấu hình ngưỡng cảm biến: lưu MySQL + gửi ESP32 qua MQTT topic dphoi_n14/config -->
       <section class="card settings-card">
-        <h2>Cấu Hình Ngưỡng Cảm Biến & Delay</h2>
+        <div class="card-title-row">
+          <h2>Cấu Hình Ngưỡng Cảm Biến & Delay</h2>
+          <span id="configStatusBadge" class="badge badge-idle">Đang tải...</span>
+        </div>
         <div class="settings-grid">
           <div class="setting-item">
-            <label>Ngưỡng mưa (Rain ADC): <strong id="lblRainThresh">2000</strong></label>
-            <input type="range" id="cfgRainThresh" min="500" max="3500" value="2000">
+            <label>Ngưỡng mưa (Rain ADC &lt;): <strong id="lblRainThresh">2000</strong></label>
+            <input type="range" id="cfgRainThresh" min="500" max="3500" step="50" value="2000">
           </div>
           <div class="setting-item">
-            <label>Ngưỡng tối (LDR Night): <strong id="lblLdrNight">400</strong></label>
-            <input type="range" id="cfgLdrNight" min="100" max="1500" value="400">
+            <label>Ngưỡng gió mạnh (Wind ADC &gt;): <strong id="lblWindThresh">2500</strong></label>
+            <input type="range" id="cfgWindThresh" min="1000" max="4000" step="50" value="2500">
           </div>
           <div class="setting-item">
-            <label>Ngưỡng gió mạnh (Wind ADC): <strong id="lblWindThresh">2500</strong></label>
-            <input type="range" id="cfgWindThresh" min="1000" max="4000" value="2500">
+            <label>Ngưỡng tối (Lux &lt;): <strong id="lblLdrNight">50</strong></label>
+            <input type="range" id="cfgLdrNight" min="5" max="300" step="5" value="50">
           </div>
           <div class="setting-item">
-            <label>Thời gian chờ tạnh mưa: <strong id="lblRainDelay">5 phút</strong></label>
-            <input type="range" id="cfgRainDelay" min="1" max="30" value="5">
+            <label>Ngưỡng sáng mở lại (Lux &ge;): <strong id="lblLdrDay">100</strong></label>
+            <input type="range" id="cfgLdrDay" min="10" max="1000" step="10" value="100">
+          </div>
+          <div class="setting-item">
+            <label>Thời gian chờ tạnh mưa: <strong id="lblRainDelay">5 giây</strong></label>
+            <input type="range" id="cfgRainDelay" min="5" max="1800" step="5" value="5">
+          </div>
+          <div class="setting-item">
+            <label>Giữ giàn thu khi dự báo mưa: <strong id="lblHold">30 phút</strong></label>
+            <input type="range" id="cfgHold" min="60" max="7200" step="60" value="1800">
           </div>
         </div>
         <button id="btnSaveConfig" class="btn btn-primary" style="margin-top: 15px;">Lưu Cấu Hình (MQTT)</button>

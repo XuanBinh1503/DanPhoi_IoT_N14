@@ -13,24 +13,15 @@ let currentWindStorm = false;
 let currentState = "IDLE";
 let isDeviceOnline = false;
 
-// Lịch mặc định 5 slots
-const DEFAULT_SCHEDULE_SLOTS = [
-  { index: 0, label: "Sáng sớm", hour: 6, minute: 0, action: "extend", enabled: true },
-  { index: 1, label: "Tối muộn", hour: 21, minute: 0, action: "retract", enabled: true },
-  { index: 2, label: "Buổi trưa", hour: 12, minute: 0, action: "retract", enabled: false },
-  { index: 3, label: "Chiều mát", hour: 16, minute: 30, action: "extend", enabled: false },
-  { index: 4, label: "Lịch dự phòng", hour: 18, minute: 0, action: "retract", enabled: false }
-];
+// Lịch hẹn 5 slots: dữ liệu thật nằm ở bảng schedules trên Server (GET/POST /api/schedules)
+let scheduleSlots = [];
 
-let scheduleSlots = (() => {
-  try {
-    const saved = localStorage.getItem("dphoi_schedules");
-    if (saved) return JSON.parse(saved);
-  } catch (e) {
-    console.warn("Không thể tải lịch từ localStorage:", e);
-  }
-  return DEFAULT_SCHEDULE_SLOTS;
-})();
+const STATE_BADGE = {
+  IDLE: "badge-sunny", DETECTING: "badge-warning", RETRACTING: "badge-wind", RETRACTED: "badge-idle",
+  RAIN_DELAY: "badge-cloudy", EXTENDING: "badge-wind", NIGHT_MODE: "badge-night", MANUAL: "badge-warning",
+  ERROR: "badge-danger"
+};
+let lastAlertId = 0;
 
 // ==================== KHỞI TẠO BIỂU ĐỒ CHART.JS (DATABASE QUERY) ====================
 function initChart() {
@@ -117,11 +108,48 @@ async function fetchDeviceStatus() {
         const d = new Date(dev.last_seen);
         document.getElementById("lastSeenText").innerText = d.toLocaleTimeString("vi-VN");
       }
+
+      // Trạng thái FSM, uptime và chế độ lấy từ bản tin keep_alive gần nhất
+      if (dev.fsm_state) {
+        currentState = dev.fsm_state;
+        updateBadge("stateBadge", `ST_${dev.fsm_state}`, isDeviceOnline ? (STATE_BADGE[dev.fsm_state] || "badge-idle") : "badge-idle");
+      }
+      if (dev.uptime_s !== null && dev.uptime_s !== undefined) {
+        document.getElementById("uptimeText").innerText = formatUptime(dev.uptime_s);
+      }
+      if (dev.auto_mode !== null && dev.auto_mode !== undefined) {
+        document.getElementById("modeText").innerText = dev.auto_mode ? "TỰ ĐỘNG" : "THỦ CÔNG";
+      }
     }
   } catch (err) {
     updateBadge("serverBadge", "Server: Mất kết nối", "badge-disconnected");
     updateBadge("deviceBadge", "ESP32: OFFLINE", "badge-disconnected");
     document.getElementById("deviceStatusText").innerText = "Lỗi kết nối Backend Server";
+  }
+}
+
+function formatUptime(sec) {
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  return h > 0 ? `${h}h ${m}m ${s}s` : (m > 0 ? `${m}m ${s}s` : `${s}s`);
+}
+
+// Nhật ký cảnh báo lưu trong bảng alerts (do Server ghi khi phát ntfy/Telegram)
+async function fetchServerAlerts() {
+  try {
+    const res = await fetch(`${API_BASE_URL}/alerts?deviceId=${DEVICE_ID}&limit=10`);
+    if (!res.ok) return;
+    const result = await res.json();
+    if (!result.success || !Array.isArray(result.data)) return;
+    result.data
+      .filter((a) => a.id > lastAlertId)
+      .reverse()
+      .forEach((a) => {
+        const t = new Date(a.created_at).toLocaleTimeString("vi-VN");
+        addAlert(a.level, `[CSDL] ${a.message}`, t);
+      });
+    if (result.data.length) lastAlertId = Math.max(lastAlertId, ...result.data.map((a) => a.id));
+  } catch (err) {
+    // Bỏ qua lỗi kết nối tạm thời
   }
 }
 
@@ -262,9 +290,9 @@ function updateBadge(id, text, className) {
   }
 }
 
-function addAlert(level, msg) {
+function addAlert(level, msg, timeStr) {
   const list = document.getElementById("alertHistoryList");
-  const time = new Date().toLocaleTimeString("vi-VN");
+  const time = timeStr || new Date().toLocaleTimeString("vi-VN");
   const item = document.createElement("div");
 
   let cls = "alert-info";
@@ -272,7 +300,8 @@ function addAlert(level, msg) {
   if (level === "DANGER") cls = "alert-danger";
 
   item.className = `alert-item ${cls}`;
-  item.innerHTML = `<span class="alert-time">[${time}]</span><span class="alert-msg">${msg}</span>`;
+  item.innerHTML = `<span class="alert-time">[${time}]</span><span class="alert-msg"></span>`;
+  item.querySelector(".alert-msg").textContent = msg;
 
   list.insertBefore(item, list.firstChild);
   if (list.children.length > 20) list.removeChild(list.lastChild);
@@ -313,6 +342,7 @@ async function syncAll() {
   await fetchLatestSensors();
   await fetchDryingAnalysis();
   await fetchHistoricalData(currentLimit);
+  await fetchServerAlerts();
 }
 
 function startAutoSync() {
@@ -339,14 +369,20 @@ function renderScheduleTable() {
   if (!tbody) return;
   tbody.innerHTML = "";
 
+  if (!scheduleSlots.length) {
+    tbody.innerHTML = `<tr><td colspan="6">Chưa tải được lịch hẹn từ Server.</td></tr>`;
+    return;
+  }
+
   scheduleSlots.forEach((slot) => {
     const tr = document.createElement("tr");
+    const lastRun = slot.last_run_date ? `<br><small>Đã chạy: ${new Date(slot.last_run_date).toLocaleDateString("vi-VN")}</small>` : "";
     tr.innerHTML = `
       <td>#${slot.index + 1}</td>
-      <td><input type="text" id="schedLabel_${slot.index}" value="${slot.label}" style="width: 100px;"></td>
+      <td><input type="text" id="schedLabel_${slot.index}" style="width: 140px;"></td>
       <td>
-        <input type="number" id="schedH_${slot.index}" min="0" max="23" value="${slot.hour}" style="width: 45px;">:
-        <input type="number" id="schedM_${slot.index}" min="0" max="59" value="${slot.minute}" style="width: 45px;">
+        <input type="number" id="schedH_${slot.index}" min="0" max="23" value="${slot.hour}" style="width: 60px;">:
+        <input type="number" id="schedM_${slot.index}" min="0" max="59" value="${slot.minute}" style="width: 60px;">
       </td>
       <td>
         <select id="schedAct_${slot.index}">
@@ -358,41 +394,145 @@ function renderScheduleTable() {
         <input type="checkbox" id="schedEn_${slot.index}" ${slot.enabled ? 'checked' : ''}>
       </td>
       <td>
-        <button class="btn btn-outline" onclick="saveScheduleSlot(${slot.index})">Lưu</button>
+        <button class="btn btn-outline" onclick="saveScheduleSlot(${slot.index})">Lưu</button>${lastRun}
       </td>
     `;
     tbody.appendChild(tr);
+    document.getElementById(`schedLabel_${slot.index}`).value = slot.label;
   });
 }
 
-window.saveScheduleSlot = function(index) {
-  const labelInput = document.getElementById(`schedLabel_${index}`);
-  const hourInput = document.getElementById(`schedH_${index}`);
-  const minuteInput = document.getElementById(`schedM_${index}`);
-  const actSelect = document.getElementById(`schedAct_${index}`);
-  const enCheckbox = document.getElementById(`schedEn_${index}`);
-
-  if (scheduleSlots[index]) {
-    if (labelInput) scheduleSlots[index].label = labelInput.value.trim();
-    if (hourInput) scheduleSlots[index].hour = parseInt(hourInput.value, 10) || 0;
-    if (minuteInput) scheduleSlots[index].minute = parseInt(minuteInput.value, 10) || 0;
-    if (actSelect) scheduleSlots[index].action = actSelect.value;
-    if (enCheckbox) scheduleSlots[index].enabled = enCheckbox.checked;
-
-    try {
-      localStorage.setItem("dphoi_schedules", JSON.stringify(scheduleSlots));
-    } catch (e) {
-      console.error("Lỗi ghi localStorage:", e);
+async function loadSchedules() {
+  try {
+    const res = await fetch(`${API_BASE_URL}/schedules?deviceId=${DEVICE_ID}`);
+    const result = await res.json();
+    if (result.success && Array.isArray(result.data)) {
+      scheduleSlots = result.data.map((r) => ({
+        index: r.slot, label: r.label, hour: r.hour, minute: r.minute,
+        action: r.action, enabled: !!r.enabled, last_run_date: r.last_run_date
+      }));
     }
-    addAlert("INFO", `Đã lưu thành công cấu hình lịch hẹn Slot #${index + 1} (${scheduleSlots[index].label}) vào bộ nhớ trình duyệt.`);
+  } catch (err) {
+    addAlert("WARNING", `Không tải được lịch hẹn từ Server: ${err.message}`);
+  }
+  renderScheduleTable();
+}
+
+window.saveScheduleSlot = async function(index) {
+  const body = {
+    deviceId: DEVICE_ID,
+    slot: index,
+    label: document.getElementById(`schedLabel_${index}`).value.trim(),
+    hour: parseInt(document.getElementById(`schedH_${index}`).value, 10),
+    minute: parseInt(document.getElementById(`schedM_${index}`).value, 10),
+    action: document.getElementById(`schedAct_${index}`).value,
+    enabled: document.getElementById(`schedEn_${index}`).checked
+  };
+  try {
+    const res = await fetch(`${API_BASE_URL}/schedules`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    const result = await res.json();
+    if (result.success) {
+      const hm = `${String(body.hour).padStart(2, "0")}:${String(body.minute).padStart(2, "0")}`;
+      addAlert("INFO", `Đã lưu lịch Slot #${index + 1} (${body.label}) ${hm} → ${body.action === "extend" ? "Kéo ra" : "Thu vào"} [${body.enabled ? "BẬT" : "TẮT"}] vào CSDL Server.`);
+      loadSchedules();
+    } else {
+      addAlert("WARNING", `Server từ chối lịch hẹn: ${result.error}`);
+    }
+  } catch (err) {
+    addAlert("DANGER", `Lỗi kết nối khi lưu lịch hẹn: ${err.message}`);
   }
 };
+
+// ==================== CẤU HÌNH NGƯỠNG (POST /api/config -> MQTT dphoi_n14/config) ====================
+const CONFIG_FIELDS = [
+  { key: "rain_th", input: "cfgRainThresh", label: "lblRainThresh", fmt: (v) => v },
+  { key: "wind_th", input: "cfgWindThresh", label: "lblWindThresh", fmt: (v) => v },
+  { key: "lux_night", input: "cfgLdrNight", label: "lblLdrNight", fmt: (v) => `${v} lx` },
+  { key: "lux_day", input: "cfgLdrDay", label: "lblLdrDay", fmt: (v) => `${v} lx` },
+  { key: "rain_delay_s", input: "cfgRainDelay", label: "lblRainDelay", fmt: (v) => v < 60 ? `${v} giây` : `${Math.floor(v / 60)} phút${v % 60 ? ` ${v % 60} giây` : ""}` },
+  { key: "hold_s", input: "cfgHold", label: "lblHold", fmt: (v) => `${Math.round(v / 60)} phút` }
+];
+
+function showConfigStatus(status) {
+  const map = { APPLIED: ["ESP32 đã áp dụng", "badge-connected"], PENDING: ["Chờ ESP32 xác nhận", "badge-warning"], REJECTED: ["ESP32 từ chối", "badge-danger"] };
+  const [text, cls] = map[status] || ["Chưa có cấu hình", "badge-idle"];
+  updateBadge("configStatusBadge", text, cls);
+}
+
+async function loadConfig(updateInputs = true) {
+  try {
+    const res = await fetch(`${API_BASE_URL}/config?deviceId=${DEVICE_ID}`);
+    const result = await res.json();
+    if (!result.success || !result.data) return;
+    if (updateInputs) {
+      CONFIG_FIELDS.forEach((f) => {
+        const el = document.getElementById(f.input);
+        if (el && result.data[f.key] !== undefined) {
+          el.value = result.data[f.key];
+          document.getElementById(f.label).innerText = f.fmt(Number(el.value));
+        }
+      });
+    }
+    showConfigStatus(result.data.status);
+    return result.data.status;
+  } catch (err) {
+    updateBadge("configStatusBadge", "Không tải được", "badge-disconnected");
+  }
+}
+
+function initConfigPanel() {
+  CONFIG_FIELDS.forEach((f) => {
+    const el = document.getElementById(f.input);
+    if (!el) return;
+    el.addEventListener("input", () => {
+      document.getElementById(f.label).innerText = f.fmt(Number(el.value));
+    });
+  });
+
+  document.getElementById("btnSaveConfig").onclick = async () => {
+    const body = { deviceId: DEVICE_ID };
+    CONFIG_FIELDS.forEach((f) => { body[f.key] = Number(document.getElementById(f.input).value); });
+    if (body.lux_day <= body.lux_night) {
+      addAlert("WARNING", "Ngưỡng sáng mở lại phải lớn hơn ngưỡng tối.");
+      return;
+    }
+    try {
+      const res = await fetch(`${API_BASE_URL}/config`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      const result = await res.json();
+      if (!result.success) {
+        addAlert("WARNING", `Server từ chối cấu hình: ${result.error}`);
+        return;
+      }
+      showConfigStatus("PENDING");
+      addAlert("INFO", result.sent
+        ? "Đã lưu cấu hình và gửi xuống ESP32 qua MQTT (dphoi_n14/config). Đang chờ xác nhận..."
+        : "Đã lưu cấu hình vào CSDL. ESP32 chưa xác thực, cấu hình sẽ được gửi khi thiết bị kết nối lại.");
+      // Kiểm tra ack từ ESP32 sau 3 giây
+      setTimeout(async () => {
+        const st = await loadConfig(false);
+        if (st === "APPLIED") addAlert("INFO", "ESP32 đã xác nhận áp dụng cấu hình ngưỡng mới (config/ack).");
+      }, 3000);
+    } catch (err) {
+      addAlert("DANGER", `Lỗi kết nối khi lưu cấu hình: ${err.message}`);
+    }
+  };
+}
 
 // ==================== ENTRY POINT ====================
 document.addEventListener("DOMContentLoaded", () => {
   initChart();
   initFilterButtons();
-  renderScheduleTable();
+  initConfigPanel();
+  loadSchedules();
+  loadConfig();
 
   // Nút đồng bộ thủ công
   document.getElementById("btnSyncNow").onclick = syncAll;
