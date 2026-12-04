@@ -51,34 +51,34 @@ async function sendTelegramAlert({ level = 'INFO', title, message, fsmState = 'U
   // 3. GỬI QUA NTFY.SH (ĐIỆN THOẠI KHÔNG CẦN TÀI KHOẢN)
   if (NTFY_ENABLED && NTFY_TOPIC) {
     try {
-      let priority = 'default';
-      let tags = 'information_source';
+      // Mức ưu tiên ntfy: 3 = default, 4 = high, 5 = urgent
+      let priority = 3;
+      let tags = ['information_source'];
 
       if (level === 'WARNING') {
-        priority = 'high';
-        tags = 'warning,cloud_with_rain';
+        priority = 4;
+        tags = ['warning', 'cloud_with_rain'];
       } else if (level === 'DANGER') {
-        priority = 'urgent';
-        tags = 'rotating_light,fire';
+        priority = 5;
+        tags = ['rotating_light', 'fire'];
       }
 
-      if (fsmState.includes('NIGHT')) tags = 'crescent_moon';
-      if (title.includes('E-STOP') || title.includes('KHẨN CẤP')) tags = 'stop_sign,rotating_light';
+      if (fsmState.includes('NIGHT')) tags = ['crescent_moon'];
+      if (title.includes('E-STOP') || title.includes('KHẨN CẤP')) tags = ['stop_sign', 'rotating_light'];
 
-      const ntfyUrl = `https://ntfy.sh/${NTFY_TOPIC}`;
-      const res = await fetch(ntfyUrl, {
+      // Gửi dạng JSON tới gốc ntfy.sh: hỗ trợ tiêu đề tiếng Việt UTF-8
+      // (HTTP header chỉ nhận ký tự Latin-1 nên đặt tiêu đề có dấu vào header sẽ bị lỗi)
+      const res = await fetch('https://ntfy.sh/', {
         method: 'POST',
-        headers: {
-          'Title': title,
-          'Priority': priority,
-          'Tags': tags
-        },
-        body: fullBody
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ topic: NTFY_TOPIC, title, message: fullBody, priority, tags })
       });
 
       if (res.ok) {
         ntfySuccess = true;
         console.log(`📲 [ntfy.sh Push] Đã gửi thông báo thành công tới kênh: https://ntfy.sh/${NTFY_TOPIC} ("${title}")`);
+      } else {
+        console.error(`❌ [ntfy.sh Error] HTTP ${res.status}: ${await res.text()}`);
       }
     } catch (err) {
       console.error('❌ [ntfy.sh Error] Lỗi kết nối ntfy.sh:', err.message);
@@ -112,7 +112,8 @@ ${message}
   }
 
   return {
-    success: ntfySuccess || telegramSuccess || true,
+    success: ntfySuccess || telegramSuccess,
+    reason: (ntfySuccess || telegramSuccess) ? undefined : 'Không gửi được tới ntfy.sh/Telegram (đã lưu vào bảng alerts)',
     ntfy: ntfySuccess,
     telegram: telegramSuccess,
     topic: NTFY_TOPIC
