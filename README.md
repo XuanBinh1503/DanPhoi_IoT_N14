@@ -1,4 +1,4 @@
-# HỆ THỐNG GIÀN PHƠI QUẦN ÁO THÔNG MINH IOT (4-TIER ARCHITECTURE)
+# HỆ THỐNG DÀN PHƠI QUẦN ÁO THÔNG MINH IOT (4-TIER ARCHITECTURE)
 
 **Đồ Án Cuối Kỳ Môn Học Internet Vạn Vật (IoT) — Nhóm 14**  
 **Trường Đại Học Công Thương TP. Hồ Chí Minh (HUIT)**  
@@ -8,10 +8,10 @@
 
 ## 1. Tổng Quan Đề Tài
 
-Hệ thống **Giàn Phơi Quần Áo Thông Minh IoT V2.0** tự động hóa hoàn toàn việc phơi và thu quần áo tại ban công căn hộ chung cư / nhà phố dựa trên điều kiện vi khí hậu thời gian thực, kết hợp bảo vệ cơ khí đa lớp, giám sát lịch sử CSDL MySQL và cảnh báo đẩy tức thì qua điện thoại.
+Hệ thống **Dàn Phơi Quần Áo Thông Minh IoT V2.0** tự động hóa hoàn toàn việc phơi và thu quần áo tại ban công căn hộ chung cư / nhà phố dựa trên điều kiện vi khí hậu thời gian thực, kết hợp bảo vệ cơ khí đa lớp, giám sát lịch sử CSDL MySQL và cảnh báo đẩy tức thì qua điện thoại.
 
 ### Các tính năng kỹ thuật nổi bật:
-- **Máy trạng thái hữu hạn (FSM 9 trạng thái):** Lọc nhiễu mưa 3 chu kỳ liên tiếp (`1.5s`), đếm trễ sau mưa (`Rain Delay 5s`), tự thu giàn ban đêm (`< 50 Lux`) và tự thu khi gió giật tầng cao (`ADC > 2500`).
+- **Máy trạng thái hữu hạn (FSM 9 trạng thái):** Lọc nhiễu mưa 3 chu kỳ liên tiếp (`1.5s`), đếm trễ sau mưa (`Rain Delay 5s`), tự thu dàn ban đêm (`< 50 Lux`) và tự thu khi gió giật tầng cao (`ADC > 2500`).
 - **Bảo vệ an toàn động cơ kép:** Ngắt điện tức thì qua 2 công tắc hành trình (`SW1/SW2`), tự ngắt chống cháy quá thời gian hành trình (`Motor Timeout 8s` ➔ `ST_ERROR`) và dừng khẩn cấp `E-Stop` từ cả Web lẫn nút cơ học tại tủ.
 - **Thuật toán `Smart Drying Index` (0–100 điểm):** Đánh giá tổng hợp 4 yếu tố (Nhiệt độ, Độ ẩm, Cường độ nắng Lux, Tốc độ gió & Phạt mưa).
 - **Bảo mật xác thực 2 chiều (`Session Key` 128-bit):** Bắt tay cấp khóa phiên ngẫu nhiên trước khi thu thập Telemetry (`collect`) và kiểm tra khóa phiên trên mọi lệnh điều khiển (`control`).
